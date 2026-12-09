@@ -1,6 +1,6 @@
 import {
   parseAcademicPullResult,
-  parseAcademicPush,
+  splitAcademicBacklog,
   type AcademicCollection,
 } from '@tutorflow/validation';
 import { makeSyncRequest, SyncRequestError, type SyncTransport } from './transport.ts';
@@ -34,12 +34,13 @@ export function createAcademicTransport(
     async pushChanges({ changes, lastPulledAt }) {
       if (Object.keys(changes).some((key) => key !== collection))
         throw new SyncRequestError(422, 'Invalid academic collection');
-      const normalized = parseAcademicPush(collection, {
+      const batches = splitAcademicBacklog(collection, {
         lastPulledAt,
         changes: Object.entries(changes).find(([key]) => key === collection)?.[1],
       });
-      if (!normalized) throw new SyncRequestError(422, 'Invalid local academic batch');
-      await send(base + '/push', 'POST', JSON.stringify(normalized));
+      if (!batches) throw new SyncRequestError(422, 'Invalid local academic batch');
+      // Watermelon only marks the queue as sent after every independent chunk succeeds.
+      for (const batch of batches) await send(base + '/push', 'POST', JSON.stringify(batch));
     },
   };
 }

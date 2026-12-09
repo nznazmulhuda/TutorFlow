@@ -193,3 +193,16 @@ silently overwritten or duplicated. The workspace shows that cloud sync is
 paused and local data is still saved. Manual and reconnect retry do not
 discard local data; choosing how to reconcile a genuine conflict requires
 a separate resolution flow.
+
+### Larger academic backlogs
+
+The client validates the full academic queue before sending it, then caps
+each sequential request by 250 total rows and the API's 64 KiB UTF-8 body
+limit. Academic records in a stream are independent. The local checkpoint
+and pending flags follow the Watermelon contract; the queue clears only
+after all push requests succeed. Earlier chunks can already be committed
+when a later response is lost, so a retry uses normal pull and server
+idempotency. Pull accepts all validated records rather than reusing the
+push row cap. A 261-record fixture tests a lost second acknowledgement and a
+complete peer pull. Scheduling and billing still use atomic aggregate
+pushes and must not be split at arbitrary row boundaries.

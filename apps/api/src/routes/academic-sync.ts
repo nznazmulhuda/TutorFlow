@@ -1,4 +1,9 @@
-import { academicCollection, academicPullQuery, parseAcademicPush } from '@tutorflow/validation';
+import {
+  academicPushBytes,
+  academicCollection,
+  academicPullQuery,
+  parseAcademicPush,
+} from '@tutorflow/validation';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AcademicSyncRepository } from '../sync/academic-repository.ts';
 import { SyncConflict } from '../sync/repository.ts';
@@ -66,7 +71,7 @@ export function registerAcademicSync(
       return reply.code(503).send({ error: 'SYNC_UNAVAILABLE' });
     }
   });
-  server.post(base + '/push', async (request, reply) => {
+  server.post(base + '/push', { bodyLimit: academicPushBytes }, async (request, reply) => {
     if (!pushCors(request, reply)) return reply;
     const scoped = await context(request, reply);
     if (!scoped) return reply;

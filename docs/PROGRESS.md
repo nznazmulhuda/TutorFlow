@@ -159,3 +159,9 @@
 - Scheduling and billing preflight conflicting cloud rows before changing local data.
 - A simulated second device with different attendance keeps its pending local result and does not insert a duplicate.
 - Remaining rollout work includes explicit reconciliation, large offline queues, broader spec coverage and native/live validation.
+
+### Academic backlog reconnect (local dev)
+
+- Academic queues honor both count and UTF-8 byte caps and replay independent records sequentially.
+- A two-client synthetic test lost the second response and recovered all 261 queued records exactly once.
+- Large scheduling/financial aggregates, explicit conflict resolution, and native/live QA remain open.

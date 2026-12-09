@@ -83,6 +83,8 @@ test('academics: offline local write, interrupted push, retry and tenant-safe pu
     ],
   ];
   let loseAcknowledgement = false;
+  let backlogPushes = 0;
+  let testingBacklog = false;
   const request = async (url, opts) => {
     const resolved = new URL(url);
     const response = await api.inject({
@@ -91,6 +93,14 @@ test('academics: offline local write, interrupted push, retry and tenant-safe pu
       headers: opts.headers,
       payload: opts.body,
     });
+    if (testingBacklog && opts.method === 'POST') {
+      assert.ok(Buffer.byteLength(opts.body) <= 65536);
+      const { changes } = JSON.parse(opts.body);
+      assert.ok(changes.created.length + changes.updated.length + changes.deleted.length <= 250);
+      assert.equal(response.statusCode, 204, response.body);
+      backlogPushes += 1;
+      if (backlogPushes === 2) throw new Error('Lost second chunk acknowledgement');
+    }
     if (opts.method === 'POST' && response.statusCode === 204 && loseAcknowledgement) {
       loseAcknowledgement = false;
       throw new Error('Lost acknowledgement after PostgreSQL commit');
@@ -149,6 +159,57 @@ test('academics: offline local write, interrupted push, retry and tenant-safe pu
       );
       assert.equal(end.rows[0].count, 1);
     }
+    // Multiple requests are needed by either size or row count. The local queue
+    // must remain pending after the server commits, but the second ACK is lost.
+    const scope = 'local_homework';
+    const first = fixtureClient(scope, 'ac-backlog-first');
+    const second = fixtureClient(scope, 'ac-backlog-second');
+    const syncBacklog = (database) =>
+      synchronize({
+        database,
+        ...createAcademicTransport(
+          'https://fixture.example',
+          scope,
+          async () => 'same.example.test',
+          new AbortController().signal,
+          request,
+        ),
+      });
+    const queued = 261;
+    await first.write(() =>
+      first.batch(
+        ...Array.from({ length: queued }, (_, index) =>
+          first.get(scope).prepareCreate((row) => {
+            row._setRaw('student_id', 's1');
+            row._setRaw(
+              'snapshot',
+              JSON.stringify({
+                studentId: 's1',
+                title: 'Homework ' + index,
+                instructions: 'শ্রেণির কাজ।'.repeat(17) + ' 📚',
+                dueOn: null,
+                status: 'assigned',
+                addedAt: index + 10,
+              }),
+            );
+          }),
+        ),
+      ),
+    );
+    testingBacklog = true;
+    await assert.rejects(syncBacklog(first), /Lost second chunk acknowledgement/);
+    assert.equal(await hasUnsyncedChanges({ database: first }), true);
+    await syncBacklog(first);
+    assert.equal(await hasUnsyncedChanges({ database: first }), false);
+    assert.ok(backlogPushes > 2);
+    await syncBacklog(second);
+    // One existing homework plus the full >250 backlog, not a truncated pull.
+    assert.equal(await second.get(scope).query().fetchCount(), queued + 1);
+    const count = await pg.query(
+      'SELECT count(*)::int AS count FROM academic_sync_entries WHERE collection = $1 AND tutor_id = $2',
+      [scope, 'tester'],
+    );
+    assert.equal(count.rows[0].count, queued + 1);
   } finally {
     await api.close();
     await pg.close();
