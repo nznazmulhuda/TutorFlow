@@ -8,7 +8,7 @@ const { migrate } = require('drizzle-orm/pglite/migrator');
 const requireMobile = createRequire(resolve(__dirname, '../../mobile/package.json'));
 const { Database, Model, appSchema, tableSchema } = requireMobile('@nozbe/watermelondb');
 const LokiAdapter = requireMobile('@nozbe/watermelondb/adapters/lokijs').default;
-const { synchronize, hasUnsyncedChanges } = requireMobile('@nozbe/watermelondb/sync');
+const { hasUnsyncedChanges } = requireMobile('@nozbe/watermelondb/sync');
 const { LokiMemoryAdapter } = createRequire(requireMobile.resolve('@nozbe/watermelondb'))('lokijs');
 
 const columns = {
@@ -56,11 +56,13 @@ test('scheduling v3: offline queue, lost acknowledgement, all collections round 
     { createServer },
     { createWeeklyScheduleSyncRepository },
     { createSchedulingTransport },
+    { auditedStoreSync },
     { weeklyOccurrences, replacementOccurrence },
   ] = await Promise.all([
     import('../src/app.ts'),
     import('../src/sync/weekly-schedule-repository.ts'),
     import('../../mobile/src/sync/scheduling-transport.ts'),
+    import('../../mobile/src/sync/audited-store.ts'),
     import('@tutorflow/validation'),
   ]);
   const pg = new PGlite();
@@ -79,6 +81,8 @@ test('scheduling v3: offline queue, lost acknowledgement, all collections round 
   const a = client('scheduling-a');
   const b = client('scheduling-b');
   const other = client('scheduling-other');
+  const stale = client('scheduling-stale');
+  const adapters = new WeakMap([a, b, other, stale].map((db) => [db, auditedStoreSync(db)]));
   let online = false;
   let loseAck = true;
   const request = async (url, options) => {
@@ -99,15 +103,16 @@ test('scheduling v3: offline queue, lost acknowledgement, all collections round 
     });
   };
   const sync = (database, token = 'owner') =>
-    synchronize({
-      database,
-      ...createSchedulingTransport(
-        'https://tutorflow.example',
-        async () => token + '.fixture.test',
-        new AbortController().signal,
-        request,
-      ),
-    });
+    adapters
+      .get(database)
+      .synchronize(
+        createSchedulingTransport(
+          'https://tutorflow.example',
+          async () => token + '.fixture.test',
+          new AbortController().signal,
+          request,
+        ),
+      );
   try {
     await migrate(db, { migrationsFolder: resolve(__dirname, '../drizzle') });
     await pg.exec(`
@@ -183,6 +188,24 @@ test('scheduling v3: offline queue, lost acknowledgement, all collections round 
       assert.equal(await b.get(name).query().fetchCount(), 1);
       assert.equal(await other.get(name).query().fetchCount(), 0);
     }
+    const incoming = (await b.get('class_attendance').query().fetch())[0]._raw;
+    await write(stale, 'class_attendance', {
+      occurrence_key: incoming.occurrence_key,
+      starts_at: incoming.starts_at,
+      snapshot: JSON.stringify({
+        ...JSON.parse(incoming.snapshot),
+        outcome: {
+          status: 'absent',
+          notes: 'Local fixture should not be overwritten',
+        },
+      }),
+    });
+    await assert.rejects(sync(stale), /different record already exists/);
+    assert.equal(await hasUnsyncedChanges({ database: stale }), true);
+    const remaining = await stale.get('class_attendance').query().fetch();
+    assert.equal(remaining.length, 1);
+    assert.equal(JSON.parse(remaining[0]._raw.snapshot).outcome.status, 'absent');
+    assert.equal(await stale.get('weekly_schedules').query().fetchCount(), 0);
     const rows = await pg.query(
       'select collection, count(*)::int as count from schedule_occurrence_sync_entries group by collection order by collection',
     );

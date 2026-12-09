@@ -1,6 +1,6 @@
 import { appSchema, Database, Model, Q, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
-import { synchronize } from '@nozbe/watermelondb/sync';
+import { auditedStoreSync } from '../sync/audited-store';
 import type { SyncTransport } from '../sync/transport';
 import { workspaceAdapter } from '../db/workspace-adapter';
 import {
@@ -202,15 +202,11 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
       );
     });
   }
-  let pending: Promise<void> | undefined;
+  const audited = auditedStoreSync(db);
   return {
     synchronize(transport: SyncTransport) {
       if (issue) throw new Error(issue);
-      if (pending) return pending;
-      pending = synchronize({ database: db, ...transport }).finally(() => {
-        pending = undefined;
-      });
-      return pending;
+      return audited.synchronize(transport);
     },
     listPlans: studentPlans,
     issuedBalances,
@@ -238,7 +234,7 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
     },
     listPauses,
     async addPause(input: BillingPause) {
-      return db.write(async () => {
+      return audited.write(async () => {
         if (issue) throw new Error(issue);
         const pause = nextBillingPause(
           input,
@@ -255,7 +251,7 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
     },
     listExpenses,
     async correctExpense(input: ExpenseCorrection, today: string) {
-      return db.write(async () => {
+      return audited.write(async () => {
         if (issue) throw new Error(issue);
         const correction = nextExpenseCorrection(input, await listExpenses(), today);
         if (!correction) return false;
@@ -272,7 +268,7 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
       });
     },
     async appendExpense(input: ExpenseInput, today: string) {
-      return db.write(async () => {
+      return audited.write(async () => {
         if (issue) throw new Error(issue);
         const event = nextExpense(input, await listExpenses(), today);
         if (!event) return false;
@@ -294,7 +290,7 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
     },
     async appendPayment(input: LedgerCommand) {
       const command = ledgerCommand.parse(input);
-      return db.write(async () => {
+      return audited.write(async () => {
         if (issue) throw new Error(issue);
         const eventId = 'ledger:' + command.studentId + ':' + command.id;
         const [invoices, events] = await Promise.all([
@@ -313,7 +309,7 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
     listInvoices: studentInvoices,
     async addPlan(studentId: string, input: BillingPlan) {
       const plan = billingPlan.parse(input);
-      return db.write(async () => {
+      return audited.write(async () => {
         if (issue) throw new Error(issue);
         const previous = await studentPlans(studentId);
         const issued = await studentInvoices(studentId);
@@ -328,7 +324,7 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
       });
     },
     async catchUp(studentId: string, sessions: readonly Session[], through: string) {
-      return db.write(async () => {
+      return audited.write(async () => {
         if (issue) throw new Error(issue);
         const existing = await studentInvoices(studentId);
         const versions = await studentPlans(studentId);

@@ -181,3 +181,15 @@ conflicts need further testing and recovery tooling before default enablement.
 Isolated Fastify, PostgreSQL and two Watermelon clients passed all five
 billing streams, a lost-response retry and account isolation. Native SQLite
 restart and live Neon have not been validated.
+
+### Local conflict preflight
+
+Scheduling and billing compare downloaded immutable records against local
+record IDs and domain keys before applying the pull. The comparison and
+apply are serialized against local writes, without blocking edits during
+network requests. Exact copies from a lost acknowledgement are permitted.
+A different finalized attendance, replacement, bill or reversal is not
+silently overwritten or duplicated. The workspace shows that cloud sync is
+paused and local data is still saved. Manual and reconnect retry do not
+discard local data; choosing how to reconcile a genuine conflict requires
+a separate resolution flow.

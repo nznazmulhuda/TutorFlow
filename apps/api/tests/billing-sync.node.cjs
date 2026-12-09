@@ -8,7 +8,7 @@ const { migrate } = require('drizzle-orm/pglite/migrator');
 const requireMobile = createRequire(resolve(__dirname, '../../mobile/package.json'));
 const { Database, Model, appSchema, tableSchema } = requireMobile('@nozbe/watermelondb');
 const LokiAdapter = requireMobile('@nozbe/watermelondb/adapters/lokijs').default;
-const { synchronize, hasUnsyncedChanges } = requireMobile('@nozbe/watermelondb/sync');
+const { hasUnsyncedChanges } = requireMobile('@nozbe/watermelondb/sync');
 const { LokiMemoryAdapter } = createRequire(requireMobile.resolve('@nozbe/watermelondb'))('lokijs');
 
 const student = [['student_id'], ['snapshot']];
@@ -61,11 +61,13 @@ test('billing v4: offline replay includes ledger dependencies and atomic expense
     { createServer },
     { createBillingSyncRepository },
     { createBillingTransport },
+    { auditedStoreSync },
     { invoicesThrough },
   ] = await Promise.all([
     import('../src/app.ts'),
     import('../src/sync/billing-repository.ts'),
     import('../../mobile/src/sync/billing-transport.ts'),
+    import('../../mobile/src/sync/audited-store.ts'),
     import('@tutorflow/validation'),
   ]);
   const pg = new PGlite();
@@ -84,6 +86,7 @@ test('billing v4: offline replay includes ledger dependencies and atomic expense
   const a = client('billing-a');
   const b = client('billing-b');
   const other = client('billing-other');
+  const adapters = new WeakMap([a, b, other].map((db) => [db, auditedStoreSync(db)]));
   let online = false;
   let loseAck = true;
   const request = async (url, options) => {
@@ -106,15 +109,16 @@ test('billing v4: offline replay includes ledger dependencies and atomic expense
     });
   };
   const sync = (database, token = 'owner') =>
-    synchronize({
-      database,
-      ...createBillingTransport(
-        'https://tutorflow.example',
-        async () => token + '.fixture.test',
-        new AbortController().signal,
-        request,
-      ),
-    });
+    adapters
+      .get(database)
+      .synchronize(
+        createBillingTransport(
+          'https://tutorflow.example',
+          async () => token + '.fixture.test',
+          new AbortController().signal,
+          request,
+        ),
+      );
   try {
     await migrate(db, { migrationsFolder: resolve(__dirname, '../drizzle') });
     await pg.exec(`

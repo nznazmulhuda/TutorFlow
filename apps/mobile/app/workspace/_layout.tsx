@@ -72,11 +72,13 @@ export default function WorkspaceLayout() {
     <WorkspaceContext.Provider value={access}>
       <WorkspaceAppearance key={access.tutorId} tutorId={access.tutorId}>
         <ReminderSession />
-        <AcademicSyncSession />
-        <SchedulingSyncSession />
-        <BillingSyncSession />
         <WorkspaceLock key={access.tutorId}>
-          <WorkspaceTabs />
+          <View className="flex-1">
+            <AcademicSyncSession />
+            <SchedulingSyncSession />
+            <BillingSyncSession />
+            <WorkspaceTabs />
+          </View>
         </WorkspaceLock>
       </WorkspaceAppearance>
     </WorkspaceContext.Provider>

@@ -153,3 +153,9 @@
 - Opt-in API and Android replay now cover plans, pauses, invoices, ledger and expenses in one checkpoint.
 - Synthetic reconnect passes even after losing the response, including same-day dependent ledger rows and an expense correction.
 - Large queue/conflict recovery and native-device/live Neon verification remain open. APK remains paused.
+
+### Audited local conflict protection (local dev)
+
+- Scheduling and billing preflight conflicting cloud rows before changing local data.
+- A simulated second device with different attendance keeps its pending local result and does not insert a duplicate.
+- Remaining rollout work includes explicit reconciliation, large offline queues, broader spec coverage and native/live validation.

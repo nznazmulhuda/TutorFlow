@@ -1,11 +1,12 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { openStudentStore } from '../students/store';
 import { useWorkspace } from '../workspace/access';
 import { createBillingTransport } from './billing-transport';
 import { createSchedulingTransport } from './scheduling-transport';
 import { createAcademicTransport } from './academic-transport';
 import { observeConnectivity } from './connectivity';
-import { createSyncTransport, retryDelay } from './transport';
+import { createSyncTransport, retryDelay, SyncRequestError } from './transport';
 
 const baseEnabled = process.env.EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED === '1';
 const academicEnabled =
@@ -21,7 +22,7 @@ export function AcademicSyncSession() {
 }
 
 export function SchedulingSyncSession() {
-  return schedulingEnabled ? <WorkspaceDomainSync domain="scheduling" /> : null;
+  return schedulingEnabled && !billingEnabled ? <WorkspaceDomainSync domain="scheduling" /> : null;
 }
 
 export function BillingSyncSession() {
@@ -30,6 +31,8 @@ export function BillingSyncSession() {
 
 function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' | 'billing' }) {
   const { tutorId, getIdToken } = useWorkspace();
+  const [conflict, setConflict] = useState(false);
+  const retry = useRef<(() => void) | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     const parent = createSyncTransport(origin, getIdToken, controller.signal);
@@ -51,6 +54,10 @@ function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' | 
       if (connected && foreground && !controller.signal.aborted)
         timer = setTimeout(() => void run(), delay);
     }
+    retry.current = () => {
+      failures = 0;
+      schedule(0);
+    };
     async function run() {
       if (controller.signal.aborted || !foreground || !connected || !parent) return;
       if (running) {
@@ -83,7 +90,15 @@ function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' | 
           });
         }
         failures = 0;
+        if (!controller.signal.aborted) setConflict(false);
       } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof SyncRequestError && error.status === 409) {
+          // Do not keep retrying unchanged financial or finalized class records.
+          queued = false;
+          setConflict(true);
+          return;
+        }
         const delay = retryDelay(++failures, error);
         if (delay !== null && !queued) schedule(delay);
       } finally {
@@ -117,11 +132,25 @@ function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' | 
       schedule();
     });
     return () => {
+      retry.current = null;
       controller.abort();
       cancel();
       unlisten?.();
       unsubscribe();
     };
   }, [tutorId, getIdToken, domain]);
-  return null;
+  if (!conflict) return null;
+  return (
+    <View
+      className="gap-1 border-b border-flow-border bg-flow-bg p-3"
+      accessibilityLiveRegion="polite"
+    >
+      <Text className="text-flow-text">
+        Cloud sync paused. Your changes are still saved on this device.
+      </Text>
+      <Pressable accessibilityRole="button" onPress={() => retry.current?.()}>
+        <Text className="font-semibold text-flow-text">Try sync again</Text>
+      </Pressable>
+    </View>
+  );
 }
