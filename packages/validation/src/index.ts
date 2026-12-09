@@ -42,3 +42,12 @@ export {
   syncPushInput,
 } from './sync.ts';
 export type { GuardianLinkWire, GuardianWire, StudentWire, SyncPush } from './sync.ts';
+
+export {
+  addCalendarDays,
+  createWallClock,
+  occurrencesConflict,
+  weeklyOccurrences,
+  weeklyScheduleInput,
+} from './scheduling.ts';
+export type { ClassOccurrence, WeeklySchedule } from './scheduling.ts';
