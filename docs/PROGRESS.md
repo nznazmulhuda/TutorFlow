@@ -189,3 +189,9 @@
 - Synthetic homework and expense writes survive a disk-backed local reopen while offline.
 - After losing a billing acknowledgement, both client and PostgreSQL fixture reopen and replay without duplicate rows.
 - APK remains paused. The native SQLite, verified Firebase and hosted Neon release tests are still unrun.
+
+### Student conflict review (local dev)
+
+- More → Cloud sync compares differing student profile fields and asks which copy to use.
+- Two synthetic clients verify both choices, stale-screen rejection, no prompt for unchanged values and unrelated uploads continuing.
+- Other domains and over-cap staged uploads remain open; this code is not in the current Android QA build.

@@ -245,3 +245,24 @@ session aborts the manual operation before subsequent domains. Individual
 results distinguish a conflict, an oversized batch, authentication,
 unavailable backend and a blocked dependency without exposing record details.
 Disabled or offline builds do not start a manual cloud request.
+
+### Student profile conflict choice
+
+Cloud sync compares dirty student fields against the incoming version. Equal
+values require no prompt. Differing edits are held in a durable, tutor-local
+conflict inbox before applying the pull. Watermelon still pushes unrelated
+student, guardian and link records; held IDs remain unsynced. More → Cloud
+sync shows the student, field, phone and cloud values, and asks for explicit
+confirmation. Accepting the cloud affects only contested fields. Choosing
+the phone permits the next sync to submit it; a newly changed cloud version
+can re-open the conflict. The current slice covers edits to a student profile
+or archive status, not guardian edits, academic snapshots, external deletion,
+or scheduling/financial conflict resolutions.
+
+For aggregate backlogs above 4 MiB or 750 rows, do not lift the limit blindly
+or split dependent committed data. A future staged upload can reserve a
+tutor-scoped batch ID, accept bounded authenticated chunks with sequence and
+hash, resume missing pieces, and expire abandoned uploads. A final request
+must validate the complete manifest and commit it atomically, or change no
+published rows. This transport is not implemented in this commit. Server
+push notifications are out of scope; local reminders remain supported.

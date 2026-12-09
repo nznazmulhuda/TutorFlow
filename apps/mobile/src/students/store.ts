@@ -8,7 +8,8 @@ import {
 import { withWorkspaceLease } from '../db/workspace-lease';
 import { Database, Model, Q, appSchema, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
-import { hasUnsyncedChanges, synchronize } from '@nozbe/watermelondb/sync';
+import { hasUnsyncedChanges } from '@nozbe/watermelondb/sync';
+import { protectStudentSync, type StudentSyncConflict } from '../sync/student-conflicts';
 import { readPendingChanges } from '../sync/pending-changes';
 import type { SyncTransport } from '../sync/transport';
 import { createScheduleStore } from '../scheduling/store';
@@ -192,7 +193,6 @@ type StudentStore = ReturnType<typeof createStudentStore>;
 
 function createStudentStore(name: string) {
   let issue: string | undefined;
-  let activeSync: Promise<void> | undefined;
   const listeners = new Set<(message: string) => void>();
   function fail(message: string) {
     issue = message;
@@ -218,6 +218,7 @@ function createStudentStore(name: string) {
     }),
     modelClasses: [StudentRecord, GuardianRecord, GuardianLink],
   });
+  const studentSync = protectStudentSync(db);
   const records = db.get<StudentRecord>('students');
   const guardians = db.get<GuardianRecord>('guardians');
   const links = db.get<GuardianLink>('student_guardians');
@@ -291,15 +292,13 @@ function createStudentStore(name: string) {
     },
     synchronize(transport: SyncTransport) {
       ensureWritable();
-      if (activeSync) return activeSync;
-      activeSync = synchronize({
-        database: db,
-        ...transport,
-        migrationsEnabledAtVersion: 1,
-      }).finally(() => {
-        activeSync = undefined;
-      });
-      return activeSync;
+      return studentSync.synchronize(transport);
+    },
+    listStudentSyncConflicts: studentSync.list,
+    observeStudentSyncConflicts: studentSync.observe,
+    resolveStudentSyncConflict(conflict: StudentSyncConflict, choice: 'local' | 'cloud') {
+      ensureWritable();
+      return studentSync.resolve(conflict, choice);
     },
     onSchedulingChange(callback: () => void) {
       scheduleChanges.add(callback);
@@ -386,14 +385,14 @@ function createStudentStore(name: string) {
       return exams().list(studentId);
     },
     async addExam(input: ExamInput) {
-      await db.write(async () => {
+      await studentSync.write(async () => {
         await requireEditable(input.studentId);
         await exams().add(input);
       });
       notifyAcademicChange();
     },
     async recordExamMarks(studentId: string, examId: string, result: ExamResult) {
-      await db.write(async () => {
+      await studentSync.write(async () => {
         await requireEditable(studentId);
         await exams().recordMarks(studentId, examId, result);
       });
@@ -404,7 +403,7 @@ function createStudentStore(name: string) {
       return syllabus().list(studentId);
     },
     async addSyllabusTopic(input: SyllabusInput) {
-      await db.write(async () => {
+      await studentSync.write(async () => {
         await requireEditable(input.studentId);
         await syllabus().add(input);
       });
@@ -416,7 +415,7 @@ function createStudentStore(name: string) {
       expected: SyllabusStatus,
       target: SyllabusStatus,
     ) {
-      await db.write(async () => {
+      await studentSync.write(async () => {
         await requireEditable(studentId);
         await syllabus().updateStatus(studentId, id, expected, target);
       });
@@ -427,14 +426,14 @@ function createStudentStore(name: string) {
       return homework().list(studentId);
     },
     async addHomework(input: HomeworkInput) {
-      await db.write(async () => {
+      await studentSync.write(async () => {
         await requireEditable(input.studentId);
         await homework().add(input);
       });
       notifyAcademicChange();
     },
     async advanceHomework(studentId: string, id: string, expected: HomeworkStatus) {
-      await db.write(async () => {
+      await studentSync.write(async () => {
         await requireEditable(studentId);
         await homework().advance(studentId, id, expected);
       });
@@ -507,7 +506,7 @@ function createStudentStore(name: string) {
       return billing().readStatement(studentId, today);
     },
     async appendPayment(input: LedgerCommand) {
-      const result = await db.write(async () => {
+      const result = await studentSync.write(async () => {
         ensureWritable();
         // Historic payments can be recorded/reversed after the student is archived.
         await records.find(input.studentId);
@@ -520,7 +519,7 @@ function createStudentStore(name: string) {
       return billing().listPauses(studentId);
     },
     async addBillingPause(input: BillingPause) {
-      const result = await db.write(async () => {
+      const result = await studentSync.write(async () => {
         await requireEditable(input.studentId);
         return billing().addPause(input);
       });
@@ -534,7 +533,7 @@ function createStudentStore(name: string) {
       return billing().listInvoices(studentId);
     },
     async addBillingPlan(studentId: string, values: BillingPlan) {
-      const result = await db.write(async () => {
+      const result = await studentSync.write(async () => {
         await requireEditable(studentId);
         return billing().addPlan(studentId, values);
       });
@@ -542,7 +541,7 @@ function createStudentStore(name: string) {
       return result;
     },
     async catchUpInvoices(studentId: string, today: string) {
-      const result = await db.write(async () => {
+      const result = await studentSync.write(async () => {
         await requireEditable(studentId);
         const classes = await schedules().listStudentAttendance(studentId);
         const eligible = classes
@@ -564,7 +563,7 @@ function createStudentStore(name: string) {
       return schedules().listReplacements();
     },
     async moveSchedule(scheduleId: string, date: string, input: ReplacementInput) {
-      const result = await db.write(async () => {
+      const result = await studentSync.write(async () => {
         ensureWritable();
         return schedules().move(scheduleId, date, input);
       });
@@ -577,7 +576,7 @@ function createStudentStore(name: string) {
       values: AttendanceInput,
       expectedStartsAt: number,
     ) {
-      const result = await db.write(async () => {
+      const result = await studentSync.write(async () => {
         ensureWritable();
         const rules = await schedules().list();
         const rule = rules.find((item) => item.id === scheduleId);
@@ -600,7 +599,7 @@ function createStudentStore(name: string) {
     },
     async createSchedule(values: WeeklySchedule, timezone: string) {
       // Serializes schedule creation against archiving the same student.
-      const result = await db.write(async () => {
+      const result = await studentSync.write(async () => {
         await requireEditable(values.studentId);
         return schedules().create(values, timezone);
       });
@@ -613,7 +612,7 @@ function createStudentStore(name: string) {
     },
     async create(values: StudentCreate) {
       const input = studentCreate.parse(values);
-      await db.write(async () => {
+      await studentSync.write(async () => {
         ensureWritable();
         await records.create((model) => {
           model.setFields(input);
@@ -623,7 +622,7 @@ function createStudentStore(name: string) {
     },
     async update(id: string, values: StudentCreate) {
       const input = studentCreate.parse(values);
-      await db.write(async () => {
+      await studentSync.write(async () => {
         ensureWritable();
         const model = await records.find(id);
         if (model.toStudent().status === 'archived')
@@ -650,7 +649,7 @@ function createStudentStore(name: string) {
     },
     async saveGuardian(studentId: string, values: GuardianCreate, linkId?: string) {
       const input = guardianCreate.parse(values);
-      await db.write(async () => {
+      await studentSync.write(async () => {
         await requireEditable(studentId);
         if (linkId) {
           const { link, guardian } = await linkedGuardian(studentId, linkId);
@@ -670,7 +669,7 @@ function createStudentStore(name: string) {
       });
     },
     async removeGuardian(studentId: string, linkId: string) {
-      await db.write(async () => {
+      await studentSync.write(async () => {
         await requireEditable(studentId);
         const { link, guardian } = await linkedGuardian(studentId, linkId);
         const linkCount = await links.query(Q.where('guardian_id', guardian.id)).fetchCount();
@@ -681,7 +680,7 @@ function createStudentStore(name: string) {
       });
     },
     async setArchived(id: string, archived: boolean) {
-      await db.write(async () => {
+      await studentSync.write(async () => {
         ensureWritable();
         const model = await records.find(id);
         await model.update((draft) => draft.setStatus(archived ? 'archived' : 'active'));

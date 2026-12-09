@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { openStudentStore } from '../students/store';
 import { useWorkspace } from '../workspace/access';
 import { useAppearance } from '../workspace/appearance';
+import { StudentConflictSettings } from './student-conflict-settings';
 import { createAcademicTransport } from './academic-transport';
 import { createBillingTransport } from './billing-transport';
 import { observeConnectivity } from './connectivity';
@@ -153,6 +154,7 @@ export function WorkspaceSyncSettings() {
             </Text>
           ),
       )}
+      {baseEnabled && <StudentConflictSettings onResolved={() => void syncNow()} />}
       {entries.some(([, outcome]) => outcome !== 'synced') && (
         <Text style={{ color: palette.secondary }}>
           Changes that did not sync are still saved here.
