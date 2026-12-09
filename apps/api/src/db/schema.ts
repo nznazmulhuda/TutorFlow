@@ -10,6 +10,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 export const studentStatus = pgEnum('student_status', [
@@ -108,7 +109,7 @@ export const studentGuardians = pgTable(
       columns: [row.tutorId, row.guardianId],
       foreignColumns: [guardians.tutorId, guardians.id],
     }).onDelete('restrict'),
-    index('student_guardians_by_student').on(row.tutorId, row.studentId),
+    uniqueIndex('student_guardians_pair').on(row.tutorId, row.studentId, row.guardianId),
     index('student_guardians_by_guardian').on(row.tutorId, row.guardianId),
   ],
 );

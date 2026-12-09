@@ -9,3 +9,4 @@ childConcurrency: 1
 allowBuilds:
   '@firebase/util': false
   protobufjs: false
+  esbuild: false

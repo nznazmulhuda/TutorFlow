@@ -13,14 +13,16 @@
     "test": "vitest run --maxWorkers=1"
   },
   "dependencies": {
-    "fastify": "5.12.8",
-    "drizzle-orm": "0.45.4",
     "@neondatabase/serverless": "1.2.2",
+    "drizzle-orm": "0.45.4",
+    "fastify": "5.12.8",
     "firebase-admin": "14.5.0"
   },
   "devDependencies": {
-    "typescript": "6.0.3",
+    "@electric-sql/pglite": "0.6.1",
     "@types/node": "^24.0.0",
+    "drizzle-kit": "0.31.11",
+    "typescript": "6.0.3",
     "vitest": "5.1.2"
   }
 }
