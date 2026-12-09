@@ -163,13 +163,13 @@ export default function StudentsScreen() {
     <WorkspacePage title="Students">
       <Text style={{ color: palette.secondary }} className="text-base leading-6">
         {syncStatus === 'disabled'
-          ? 'Student records are stored in this device. Cloud sync is disabled.'
+          ? 'Student records are stored on this device. Cloud sync is disabled.'
           : (
               {
                 waiting: 'Waiting to sync local records.',
                 syncing: 'Syncing to TutorFlow…',
                 synced: 'Sync completed.',
-                offline: 'Offline. Changes stay in this device.',
+                offline: 'Offline. Changes stay on this device.',
                 error: 'Could not sync. Local changes are kept.',
               } as const
             )[syncStatus]}

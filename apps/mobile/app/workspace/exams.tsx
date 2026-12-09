@@ -144,7 +144,7 @@ export default function ExamsScreen() {
   return (
     <WorkspacePage title="Exams">
       <Text style={{ color: palette.secondary }}>
-        Track exams, marks and grades per student. Results stay in this device.
+        Track exams, marks and grades per student. Results stay on this device.
       </Text>
       <View className="flex-row flex-wrap gap-2">
         {students.map((item) => (

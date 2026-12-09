@@ -8,6 +8,7 @@ import {
 } from '../auth/profile-client';
 import { openAppAuth } from '../auth/session';
 import { setBackgroundSyncEnabled } from '../sync/background';
+import { isDefinitelyOffline } from '../sync/connectivity';
 import { clearLocalReminders } from '../reminders/service';
 import { checkAborted } from './abort';
 import { clearSavedProfile, getSavedProfile, saveVerifiedProfile } from './offline-profile';
@@ -74,8 +75,9 @@ export function useWorkspaceAccess(retry: number): Access {
         // Token refresh for the same account does not reopen the database.
         verifiedAccountId = user.uid;
         update({ state: 'loading' });
-        let offline = globalThis.navigator?.onLine === false;
         void (async () => {
+          let offline = await isDefinitelyOffline();
+          checkAborted(request.signal);
           let profile: TutorProfile | null;
           try {
             profile = offline

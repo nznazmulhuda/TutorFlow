@@ -116,7 +116,7 @@ export default function SyllabusScreen() {
   return (
     <WorkspacePage title="Syllabus">
       <Text style={{ color: palette.secondary }}>
-        Track topics and progress per student. Changes stay in this device.
+        Track topics and progress per student. Changes stay on this device.
       </Text>
       <View className="flex-row flex-wrap gap-2">
         {students.map((item) => (

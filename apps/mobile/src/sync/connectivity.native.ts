@@ -1,6 +1,15 @@
 import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from 'expo-network';
 import { AppState } from 'react-native';
 
+export async function isDefinitelyOffline() {
+  try {
+    const state = await getNetworkStateAsync();
+    return state.isConnected === false || state.isInternetReachable === false;
+  } catch {
+    return false;
+  }
+}
+
 export function observeConnectivity(changed: (online: boolean, foreground: boolean) => void) {
   let active = true;
   let online = true;

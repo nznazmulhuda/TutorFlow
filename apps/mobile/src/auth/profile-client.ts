@@ -56,7 +56,20 @@ export function makeProfileClient(input: string | undefined, getToken: GetToken,
   async function send(method: 'GET' | 'PUT', signal?: AbortSignal, profile?: TutorProfile) {
     async function sendOnce(refresh: boolean) {
       checkAborted(signal);
-      const token = await getToken(refresh);
+      let token: string;
+      try {
+        token = await getToken(refresh);
+      } catch (error) {
+        checkAborted(signal);
+        if (
+          error &&
+          typeof error === 'object' &&
+          'code' in error &&
+          error.code === 'auth/network-request-failed'
+        )
+          throw new ProfileNetworkError('Could not refresh the session while offline.');
+        throw error;
+      }
       checkAborted(signal);
       try {
         return await request(url, {

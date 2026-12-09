@@ -1,3 +1,7 @@
+export async function isDefinitelyOffline() {
+  return globalThis.navigator?.onLine === false;
+}
+
 export function observeConnectivity(changed: (online: boolean, foreground: boolean) => void) {
   const publish = () => changed(navigator.onLine, document.visibilityState === 'visible');
   window.addEventListener('online', publish);

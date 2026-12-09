@@ -1,4 +1,4 @@
-import { makeProfileClient, parseApiOrigin } from '../src/auth/profile-client';
+import { makeProfileClient, parseApiOrigin, ProfileNetworkError } from '../src/auth/profile-client';
 
 const data = { displayName: 'Test Tutor', timezone: 'Asia/Dhaka', currency: 'BDT' } as const;
 const webApi = 'https://api.example.test';
@@ -76,4 +76,20 @@ test('refreshes a verification-stale token once but does not retry an origin den
   await expect(client.load()).rejects.toMatchObject({ status: 403 });
   expect(getToken.mock.calls).toEqual([[false], [true], [false]]);
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+test('an offline Firebase token refresh can use the cache but revoked credentials cannot', async () => {
+  const revoked = Object.assign(new Error('Revoked'), { code: 'auth/user-token-expired' });
+  const getToken = jest
+    .fn()
+    .mockRejectedValueOnce(
+      Object.assign(new Error('Offline'), { code: 'auth/network-request-failed' }),
+    )
+    .mockRejectedValueOnce(revoked);
+  const request = jest.fn();
+  const client = makeProfileClient(webApi, getToken, request)!;
+
+  await expect(client.load()).rejects.toBeInstanceOf(ProfileNetworkError);
+  await expect(client.load()).rejects.toBe(revoked);
+  expect(request).not.toHaveBeenCalled();
 });
