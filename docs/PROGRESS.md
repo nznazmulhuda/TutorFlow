@@ -183,3 +183,9 @@
 - More now has Sync now for all enabled domains, showing the result per domain and whether changes remain local.
 - Tests cover ordering, dependent and independent failures, and aborting when the user session changes.
 - Cloud flags remain off by default; hosted and physical Android testing are still pending.
+
+### File-backed reopen and staging acceptance (local dev)
+
+- Synthetic homework and expense writes survive a disk-backed local reopen while offline.
+- After losing a billing acknowledgement, both client and PostgreSQL fixture reopen and replay without duplicate rows.
+- APK remains paused. The native SQLite, verified Firebase and hosted Neon release tests are still unrun.

@@ -77,3 +77,24 @@ Develop on `dev`. The `main` branch is reserved for reviewed production releases
 - Set `FIREBASE_PROJECT_ID` to the Android client's matching Firebase project. Use configured ADC where available. If no hosted ADC is available, `FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON` accepts the contents of a matching dev service-account JSON as a server-only secret. Prefer a dedicated minimum-permission dev Firebase Auth service account. Do not copy the PC credential path into Vercel or place server credentials in Expo.
 - Preview protection must allow the Android client to reach this API without a Vercel browser sign-in; do not embed a Vercel bypass token in the APK. Keep Firebase authentication on the protected application endpoints.
 - Confirm `/api/v1/health` is reachable, an unauthenticated `/api/v1/auth/session` returns 401, and a disposable verified tester can create and reload the profile. Health alone does not exercise credentials or Neon. Do not point the APK at the preview until these are verified.
+
+## Staged cloud sync enablement (not executed)
+
+1. Start from the reviewed dev commit with a disposable Neon development
+   branch and a verified matching Firebase test project. Capture migration
+   status and confirm the target before approving any write.
+2. Check the migration journal, then apply only missing migrations through
+   `0007_billing_expenses` using the repository's Drizzle configuration.
+   Do not run an ad-hoc schema push or apply the migration to production.
+3. Deploy the same API commit to an approved Preview with all sync flags off.
+   Verify health, rejected anonymous auth, a verified test account, and
+   profile reload on the selected Neon branch.
+4. For the authorized test only, set `TUTORFLOW_ENABLE_SYNC=1` and the desired
+   `TUTORFLOW_ENABLE_ACADEMIC_SYNC`, `TUTORFLOW_ENABLE_SCHEDULING_SYNC` and
+   `TUTORFLOW_ENABLE_BILLING_SYNC` flags on the Preview API. Billing requires
+   scheduling. Match the corresponding
+   `EXPO_PUBLIC_TUTORFLOW_*_SYNC_ENABLED` flags in the approved Android QA
+   build, including base `EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED`.
+5. Run [Android acceptance](ANDROID_ACCEPTANCE.md) against that branch.
+   On unexpected failures disable the Preview flags and keep all local
+   data; do not wipe app storage, force-push or enable production flags.
