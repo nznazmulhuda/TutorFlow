@@ -67,3 +67,5 @@ Do not purchase Apple Developer or Google Play accounts without approval.
 An Android debug compatibility build was queued on the verified Expo Free plan. No production deployment or store submission.
 
 The local API uses a service-account JSON outside the checkout, selected by `GOOGLE_APPLICATION_CREDENTIALS`. This local path will not work in a hosted deployment. For Vercel, prefer Google Cloud workload identity federation with a separate production service account where available; this integration must be configured and verified. Keep any fallback credential strictly in server-only secret storage. Never include a service account in Expo config, public environment variables, Git, or build uploads.
+
+Develop on `dev`. The `main` branch is reserved for reviewed production releases and has no application until the first promotion. Run all checks on `dev` before promoting a reviewed commit; do not deploy on a development push. Local environment files, service-account credentials and build outputs stay outside Git.

@@ -3,7 +3,7 @@ name: Local verification suite
 on:
   pull_request:
   push:
-    branches: [main, master]
+    branches: [dev, main]
   workflow_dispatch:
 
 permissions:
