@@ -12,6 +12,7 @@ import {
   guardianCreate,
   studentCreate,
   studentStatuses,
+  studentProgress,
   type AttendanceInput,
   type BillingPlan,
   type BillingPause,
@@ -272,6 +273,19 @@ function createStudentStore(name: string) {
       return () => {
         listeners.delete(listener);
       };
+    },
+    async readStudentProgress(studentId: string) {
+      await records.find(studentId);
+      const [examRows, homeworkRows, syllabusRows] = await Promise.all([
+        exams().list(studentId),
+        homework().list(studentId),
+        syllabus().list(studentId),
+      ]);
+      return studentProgress(studentId, {
+        exams: examRows,
+        homework: homeworkRows,
+        syllabus: syllabusRows,
+      });
     },
     async listExams(studentId: string) {
       await records.find(studentId);

@@ -62,3 +62,4 @@ export * from './dashboard.ts';
 export * from './homework.ts';
 export * from './syllabus.ts';
 export * from './exams.ts';
+export * from './student-progress.ts';
