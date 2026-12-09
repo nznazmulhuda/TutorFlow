@@ -171,3 +171,9 @@
 - Sign-out checks pending changes across Students/Guardians, Schedule, Billing, Homework, Syllabus and Exams.
 - An unreadable store or timeout gives an explicit unknown status, not a false success.
 - Users can stay signed in or sign out without clearing local records. Reopening the signed-out workspace requires online sign-in to the same account.
+
+### Bounded large scheduling and billing batches (local dev)
+
+- Added shared 750-row and 4 MiB atomic request limits; the app keeps local changes on oversized requests.
+- Isolated fixtures accept more than 250 records and reject a late invalid expense without partial commit.
+- Hosted timeout tuning, above-limit staged replay and real-phone verification remain open.

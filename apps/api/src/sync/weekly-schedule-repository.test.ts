@@ -295,3 +295,20 @@ test('finalizing the original occurrence prevents a later device from moving it'
     }),
   ).rejects.toThrow('REPLACEMENT_ALREADY_FINALIZED');
 });
+
+test('a >250 scheduling backlog shares one checkpoint without splitting the class aggregate', async () => {
+  const { timestamp } = await repo.pull('a', 0);
+  const rows = Array.from({ length: 251 }, (_, index) => {
+    const date = new Date(Date.UTC(2027, 0, 4 + index * 7)).toISOString().slice(0, 10);
+    return create('backlog-' + index, {
+      weekdays: [1],
+      startTime: '14:00',
+      startsOn: date,
+      endsOn: date,
+    });
+  });
+  await repo.push('a', changes(timestamp, rows));
+  const result = await repo.pull('a', timestamp);
+  expect(result.timestamp).toBe(timestamp + 1);
+  expect(result.changes.weekly_schedules.created).toHaveLength(rows.length);
+});

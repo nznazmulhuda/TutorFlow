@@ -121,7 +121,7 @@ Both base and scheduling-specific flags must be on at each side. The Android
 foreground session syncs students first; all three scheduling collections
 use the same Watermelon checkpoint. Schema migration requests are not accepted
 by this endpoint, independently of existing local SQLite schema migrations.
-The server caps incoming pushes at 250 rows per change category and 4 MiB.
+The server caps incoming pushes at 750 total rows and 4 MiB.
 Rollout is off by default. A rejected cross-device conflict does not overwrite
 a finalized result on the server; the app still needs a way to resolve a
 conflicting local pending record or a batch over the limit before enabling
@@ -223,3 +223,14 @@ not been established as independently synced collections in this build.
 Device reminder preferences are not part of the data sync. Broader queue,
 manual conflict reconciliation, profile lifecycle and real Android/hosted
 Neon QA are distinct deployment gates.
+
+### Bounded scheduling and billing aggregates
+
+Scheduling and billing push up to 750 total changes and 4 MiB of serialized
+UTF-8 data as a single PostgreSQL transaction, preserving same-class
+dependencies and both records of an expense correction. The Android
+transport checks both bounds before upload; an oversized batch does not
+discard local data and shows a paused status. A hosted proxy and transaction
+timeout can impose stricter practical limits; the maximum has not been
+characterized on live Neon or Android. Beyond the cap, automatic resume
+needs a staged transaction rather than slicing dependent mutations.

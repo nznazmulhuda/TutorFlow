@@ -1,5 +1,14 @@
-import { parseBillingPullResult, parseBillingSyncPush } from '@tutorflow/validation';
-import { makeSyncRequest, SyncRequestError, type SyncTransport } from './transport.ts';
+import {
+  exceedsAtomicPushRows,
+  parseBillingPullResult,
+  parseBillingSyncPush,
+} from '@tutorflow/validation';
+import {
+  atomicPushBody,
+  makeSyncRequest,
+  SyncRequestError,
+  type SyncTransport,
+} from './transport.ts';
 
 export function createBillingTransport(
   origin: string | undefined,
@@ -24,6 +33,8 @@ export function createBillingTransport(
       return result;
     },
     async pushChanges({ changes, lastPulledAt }) {
+      if (exceedsAtomicPushRows(changes))
+        throw new SyncRequestError(413, 'Sync batch exceeds the record limit');
       const empty = { created: [], updated: [], deleted: [] };
       const parsed = parseBillingSyncPush({
         lastPulledAt,
@@ -62,7 +73,7 @@ export function createBillingTransport(
         },
         local_tutor_expenses: { ...empty, created: parsed.expenses.map((row) => row.wire) },
       };
-      await send(base + '/push', 'POST', JSON.stringify({ lastPulledAt, changes: grouped }));
+      await send(base + '/push', 'POST', atomicPushBody({ lastPulledAt, changes: grouped }));
     },
   };
 }

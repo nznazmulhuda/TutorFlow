@@ -1,5 +1,14 @@
-import { parseSchedulingPullResult, parseWeeklySchedulePush } from '@tutorflow/validation';
-import { makeSyncRequest, SyncRequestError, type SyncTransport } from './transport.ts';
+import {
+  exceedsAtomicPushRows,
+  parseSchedulingPullResult,
+  parseWeeklySchedulePush,
+} from '@tutorflow/validation';
+import {
+  atomicPushBody,
+  makeSyncRequest,
+  SyncRequestError,
+  type SyncTransport,
+} from './transport.ts';
 
 export function createSchedulingTransport(
   origin: string | undefined,
@@ -25,6 +34,8 @@ export function createSchedulingTransport(
       return result;
     },
     async pushChanges({ changes, lastPulledAt }) {
+      if (exceedsAtomicPushRows(changes))
+        throw new SyncRequestError(413, 'Sync batch exceeds the record limit');
       const empty = { created: [], updated: [], deleted: [] };
       const normalized = parseWeeklySchedulePush({
         lastPulledAt,
@@ -34,7 +45,7 @@ export function createSchedulingTransport(
       await send(
         '/api/v1/sync/scheduling/push',
         'POST',
-        JSON.stringify({
+        atomicPushBody({
           lastPulledAt,
           changes: {
             weekly_schedules: normalized.changes,

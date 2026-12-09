@@ -1,3 +1,4 @@
+import { atomicPushRows, exceedsAtomicPushRows } from './atomic-sync-limits.ts';
 import { z } from 'zod';
 import { billingPause, billingPlan, issuedInvoice } from './billing.ts';
 import { expenseEvent } from './expenses.ts';
@@ -109,12 +110,12 @@ export function parseExpenseSyncRow(value: unknown) {
   }
 }
 const expenseChanges = z.strictObject({
-  created: z.array(rawExpense).max(250),
+  created: z.array(rawExpense).max(atomicPushRows),
   updated: z.tuple([]),
   deleted: z.tuple([]),
 });
 const changes = z.strictObject({
-  created: z.array(raw).max(250),
+  created: z.array(raw).max(atomicPushRows),
   updated: z.tuple([]),
   deleted: z.tuple([]),
 });
@@ -130,7 +131,7 @@ const push = z.strictObject({
 });
 export function parseBillingSyncPush(value: unknown) {
   const parsed = push.safeParse(value);
-  if (!parsed.success) return null;
+  if (!parsed.success || exceedsAtomicPushRows(parsed.data.changes)) return null;
   const rows = [];
   for (const collection of billingSyncCollections) {
     const ids = new Set<string>();

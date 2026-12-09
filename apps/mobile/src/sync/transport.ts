@@ -1,6 +1,11 @@
 import { checkAborted } from '../workspace/abort.ts';
 import type { SyncPullArgs, SyncPullResult, SyncPushArgs } from '@nozbe/watermelondb/sync';
-import { syncPullOutput, syncPushInput } from '@tutorflow/validation';
+import {
+  atomicPushBytes,
+  utf8ByteLength,
+  syncPullOutput,
+  syncPushInput,
+} from '@tutorflow/validation';
 import { parseApiOrigin } from '../auth/profile-client.ts';
 
 type GetToken = (refresh?: boolean) => Promise<string>;
@@ -11,6 +16,13 @@ export class SyncRequestError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+export function atomicPushBody(payload: unknown) {
+  const body = JSON.stringify(payload);
+  if (utf8ByteLength(body) > atomicPushBytes)
+    throw new SyncRequestError(413, 'Sync batch exceeds the byte limit');
+  return body;
 }
 
 export type SyncTransport = {

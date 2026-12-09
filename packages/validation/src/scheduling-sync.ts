@@ -1,3 +1,4 @@
+import { atomicPushRows, exceedsAtomicPushRows } from './atomic-sync-limits.ts';
 import { z } from 'zod';
 import { replacementInput, weeklyScheduleInput, type WeeklySchedule } from './scheduling.ts';
 import { classSnapshot } from './attendance.ts';
@@ -123,9 +124,9 @@ export function parseAttendanceRow(value: unknown) {
 
 function changeSchema<T extends z.ZodType>(row: T) {
   return z.strictObject({
-    created: z.array(row).max(250),
-    updated: z.array(row).max(250),
-    deleted: z.array(syncRecordId).max(250),
+    created: z.array(row).max(atomicPushRows),
+    updated: z.array(row).max(atomicPushRows),
+    deleted: z.array(syncRecordId).max(atomicPushRows),
   });
 }
 const pushSchema = z.strictObject({
@@ -162,7 +163,7 @@ function normalize<T extends { id: string }>(
 
 export function parseWeeklySchedulePush(value: unknown) {
   const parsed = pushSchema.safeParse(value);
-  if (!parsed.success) return null;
+  if (!parsed.success || exceedsAtomicPushRows(parsed.data.changes)) return null;
   const changes = normalize(parsed.data.changes.weekly_schedules, parseWeeklyScheduleRow);
   const replacements = normalize(parsed.data.changes.class_replacements, parseReplacementRow);
   const attendance = normalize(parsed.data.changes.class_attendance, parseAttendanceRow);

@@ -459,3 +459,43 @@ test('two devices cannot reverse the same expense twice; future records are reje
   ).rejects.toThrow('EXPENSE_CONFLICT');
   expect(await cursor()).toBe(latest.timestamp);
 });
+
+test('a >250 expense backlog with a correction is atomic even when a late row is invalid', async () => {
+  const before = await cursor();
+  const rows = Array.from({ length: 251 }, (_, index) =>
+    expense('large-expense-' + index, {
+      kind: 'expense',
+      category: 'travel',
+      amountMinor: 1,
+      note: '',
+    }),
+  );
+  const undo = expense('large-fix_undo', {
+    kind: 'reversal',
+    expenseId: 'large-expense-0',
+    reason: 'Fixture correction',
+  });
+  const replacement = expense('large-fix_new', {
+    kind: 'expense',
+    category: 'travel',
+    amountMinor: 2,
+    note: '',
+  });
+  const future = expense('large-future', {
+    kind: 'expense',
+    on: '2026-12-01',
+    category: 'travel',
+    amountMinor: 1,
+    note: '',
+  });
+  await expect(
+    repo.push('owner', expenseBatch(before, ...rows, undo, replacement, future)),
+  ).rejects.toThrow('EXPENSE_CONFLICT');
+  expect((await repo.pull('owner', before)).changes.local_tutor_expenses.created).toEqual([]);
+  const valid = expenseBatch(before, ...rows, undo, replacement);
+  await repo.push('owner', valid);
+  await repo.push('owner', valid);
+  const result = await repo.pull('owner', before);
+  expect(result.timestamp).toBe(before + 1);
+  expect(result.changes.local_tutor_expenses.created).toEqual([...rows, undo, replacement]);
+});

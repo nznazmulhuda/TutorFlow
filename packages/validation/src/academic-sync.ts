@@ -1,3 +1,4 @@
+import { utf8ByteLength } from './atomic-sync-limits.ts';
 import { z } from 'zod';
 import { examSnapshot } from './exams.ts';
 import { homeworkSnapshot } from './homework.ts';
@@ -93,16 +94,6 @@ export function parseAcademicPush(
   return changes ? { lastPulledAt: input.data.lastPulledAt, changes } : null;
 }
 
-// Do not depend on TextEncoder being present on the React Native runtime.
-function jsonBytes(text: string) {
-  let count = 0;
-  for (const character of text) {
-    const code = character.codePointAt(0)!;
-    count += code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4;
-  }
-  return count;
-}
-
 export function splitAcademicBacklog(
   collection: AcademicCollection,
   value: unknown,
@@ -116,7 +107,7 @@ export function splitAcademicBacklog(
     changes: { created: [], updated: [], deleted: [] },
   });
   const batches: AcademicPush[] = [];
-  const overhead = jsonBytes(JSON.stringify(empty()));
+  const overhead = utf8ByteLength(JSON.stringify(empty()));
   let batch = empty();
   let count = 0;
   let bytes = overhead;
@@ -125,7 +116,7 @@ export function splitAcademicBacklog(
     target: (changes: AcademicChangeSet) => T[],
   ) {
     for (const row of group) {
-      const size = jsonBytes(JSON.stringify(row));
+      const size = utf8ByteLength(JSON.stringify(row));
       if (overhead + size > academicPushBytes) return false;
       if (
         count === academicPushRows ||

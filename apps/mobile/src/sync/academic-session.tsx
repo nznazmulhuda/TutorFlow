@@ -31,7 +31,7 @@ export function BillingSyncSession() {
 
 function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' | 'billing' }) {
   const { tutorId, getIdToken } = useWorkspace();
-  const [conflict, setConflict] = useState(false);
+  const [pauseReason, setPauseReason] = useState<'conflict' | 'large'>();
   const retry = useRef<(() => void) | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -90,13 +90,13 @@ function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' | 
           });
         }
         failures = 0;
-        if (!controller.signal.aborted) setConflict(false);
+        if (!controller.signal.aborted) setPauseReason(undefined);
       } catch (error) {
         if (controller.signal.aborted) return;
-        if (error instanceof SyncRequestError && error.status === 409) {
+        if (error instanceof SyncRequestError && (error.status === 409 || error.status === 413)) {
           // Do not keep retrying unchanged financial or finalized class records.
           queued = false;
-          setConflict(true);
+          setPauseReason(error.status === 413 ? 'large' : 'conflict');
           return;
         }
         const delay = retryDelay(++failures, error);
@@ -139,14 +139,16 @@ function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' | 
       unsubscribe();
     };
   }, [tutorId, getIdToken, domain]);
-  if (!conflict) return null;
+  if (!pauseReason) return null;
   return (
     <View
       className="gap-1 border-b border-flow-border bg-flow-bg p-3"
       accessibilityLiveRegion="polite"
     >
       <Text className="text-flow-text">
-        Cloud sync paused. Your changes are still saved on this device.
+        {pauseReason === 'large'
+          ? 'Too many changes to sync together. Keep this app installed: your changes are still saved on this device.'
+          : 'Cloud sync paused. Your changes are still saved on this device.'}
       </Text>
       <Pressable accessibilityRole="button" onPress={() => retry.current?.()}>
         <Text className="font-semibold text-flow-text">Try sync again</Text>

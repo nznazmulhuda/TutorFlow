@@ -203,6 +203,36 @@ test('billing v4: offline replay includes ledger dependencies and atomic expense
       'select count(*)::int as count from billing_expense_sync_entries',
     );
     assert.deepEqual(stored.rows, [{ count: 3 }]);
+    const tooMany = Array.from({ length: 751 }, (_, index) => ({
+      id: 'expense:excess' + index,
+      snapshot: JSON.stringify({
+        id: 'excess' + index,
+        kind: 'expense',
+        on: '2025-01-03',
+        category: 'other',
+        amountMinor: 10,
+      }),
+    }));
+    const noChanges = { created: [], updated: [], deleted: [] };
+    const exceeded = await api.inject({
+      method: 'POST',
+      url: '/api/v1/sync/billing/push',
+      headers: { authorization: 'Bearer owner.fixture.test' },
+      payload: {
+        lastPulledAt: 1,
+        changes: {
+          local_billing_plans: noChanges,
+          local_billing_pauses: noChanges,
+          local_billing_invoices: noChanges,
+          local_tutor_expenses: { ...noChanges, created: tooMany },
+        },
+      },
+    });
+    assert.equal(exceeded.statusCode, 413);
+    const unchanged = await pg.query(
+      'select count(*)::int as count from billing_expense_sync_entries',
+    );
+    assert.deepEqual(unchanged.rows, [{ count: 3 }]);
     const route = '/api/v1/sync/billing/pull';
     const headers = { authorization: 'Bearer owner.fixture.test' };
     assert.equal((await api.inject({ url: route + '?schemaVersion=3', headers })).statusCode, 400);
