@@ -12,6 +12,7 @@ import {
   type AttendanceInput,
   type BillingPlan,
   type GuardianCreate,
+  type LedgerCommand,
   type ReplacementInput,
   type StudentCreate,
   type WeeklySchedule,
@@ -245,6 +246,18 @@ function createStudentStore(name: string) {
       return () => {
         listeners.delete(listener);
       };
+    },
+    async readBillingStatement(studentId: string, today: string) {
+      await records.find(studentId);
+      return billing().readStatement(studentId, today);
+    },
+    async appendPayment(input: LedgerCommand) {
+      return db.write(async () => {
+        ensureWritable();
+        // Historic payments can be recorded/reversed after the student is archived.
+        await records.find(input.studentId);
+        return billing().appendPayment(input);
+      });
     },
     async listBillingPlans(studentId: string) {
       return billing().listPlans(studentId);

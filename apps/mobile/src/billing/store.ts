@@ -1,9 +1,15 @@
 import { appSchema, Database, Model, Q, tableSchema } from '@nozbe/watermelondb';
+import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
 import {
   billingPlan,
   invoicesThrough,
   issuedInvoice,
+  ledgerCommand,
+  ledgerStatement,
+  nextLedgerEvent,
+  type LedgerCommand,
+  type LedgerEvent,
   type BillingPlan,
   type IssuedInvoice,
 } from '@tutorflow/validation';
@@ -40,6 +46,27 @@ class InvoiceRecord extends Model {
   }
 }
 
+class LedgerRecord extends Model {
+  static table = 'local_payment_ledger';
+  read(): LedgerEvent {
+    return ledgerCommand.parse(JSON.parse(String(this._getRaw('snapshot'))));
+  }
+  write(value: LedgerEvent) {
+    this._setRaw('student_id', value.studentId);
+    this._setRaw('snapshot', JSON.stringify(value));
+  }
+}
+
+const ledgerTable = table(LedgerRecord.table);
+const migrations = schemaMigrations({
+  migrations: [
+    {
+      toVersion: 2,
+      steps: [createTable({ name: ledgerTable.name, columns: ledgerTable.columnArray })],
+    },
+  ],
+});
+
 // Local-only account data uses the same tutor lease as Students and Schedule.
 // It deliberately does not expand the existing network sync allowlist.
 export function createBillingStore(name: string, reportIssue: (message: string) => void) {
@@ -52,9 +79,10 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
     adapter: new LokiJSAdapter({
       dbName: name + '-billing',
       schema: appSchema({
-        version: 1,
-        tables: [table(PlanRecord.table), table(InvoiceRecord.table)],
+        version: 2,
+        tables: [table(PlanRecord.table), table(InvoiceRecord.table), ledgerTable],
       }),
+      migrations,
       useWebWorker: false,
       useIncrementalIndexedDB: true,
       extraLokiOptions: { autosaveInterval: 300 },
@@ -67,10 +95,16 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
         onversionchange: () => fail('Billing storage changed. Reload before editing.'),
       },
     }),
-    modelClasses: [PlanRecord, InvoiceRecord],
+    modelClasses: [PlanRecord, InvoiceRecord, LedgerRecord],
   });
   const plans = db.get<PlanRecord>(PlanRecord.table);
   const invoices = db.get<InvoiceRecord>(InvoiceRecord.table);
+  const ledger = db.get<LedgerRecord>(LedgerRecord.table);
+  async function studentEvents(studentId: string) {
+    return (await ledger.query(Q.where('student_id', studentId)).fetch()).map((entry) =>
+      entry.read(),
+    );
+  }
   async function studentPlans(studentId: string) {
     return (await plans.query(Q.where('student_id', studentId)).fetch())
       .map((row) => row.read())
@@ -83,6 +117,33 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
   }
   return {
     listPlans: studentPlans,
+    async readStatement(studentId: string, today: string) {
+      return db.read(async () => {
+        const [invoices, events] = await Promise.all([
+          studentInvoices(studentId),
+          studentEvents(studentId),
+        ]);
+        return { ...ledgerStatement(studentId, invoices, events, today), events };
+      });
+    },
+    async appendPayment(input: LedgerCommand) {
+      const command = ledgerCommand.parse(input);
+      return db.write(async () => {
+        if (issue) throw new Error(issue);
+        const eventId = 'ledger:' + command.studentId + ':' + command.id;
+        const [invoices, events] = await Promise.all([
+          studentInvoices(command.studentId),
+          studentEvents(command.studentId),
+        ]);
+        const event = nextLedgerEvent(command, invoices, events);
+        if (!event) return false;
+        await ledger.create((draft) => {
+          draft._raw.id = eventId;
+          draft.write(event);
+        });
+        return true;
+      });
+    },
     listInvoices: studentInvoices,
     async addPlan(studentId: string, input: BillingPlan) {
       const plan = billingPlan.parse(input);
