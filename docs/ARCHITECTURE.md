@@ -18,4 +18,4 @@ Expo Router mounts the browser workspace only after Firebase reports a verified 
 
 Workspace appearance is a device-local UI preference stored under the current tutor's identity. It is separate from tuition records and sync. The initial workspace exposes Home and More; it intentionally makes no student, payment, or timetable claims before those modules exist.
 
-A new workspace visit currently needs the profile-service response to establish access. Device-local tuition storage and account-scoped offline re-entry are separate work; the current route does not claim to support a cold offline launch.
+A first workspace visit needs the live profile response. On a later visit, only when the browser reports offline and Firebase restores a verified session, the route can use a last-verified profile snapshot for that project and tutor for up to seven days. This assumes the app shell is still loadable, as on the local preview. The published web shell is not yet cached for a server-unreachable launch. A server rejection or explicit sign-out invalidates the local snapshot. Local tuition records are kept on sign-out.

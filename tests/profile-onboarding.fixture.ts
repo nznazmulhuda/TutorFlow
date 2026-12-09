@@ -20,6 +20,13 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   const otherToken = tokenFor(otherUid);
   let stored: Record<string, unknown> | undefined;
   let saves = 0;
+  let cloudOffline = false;
+  let offlineProfileCalls = 0;
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('offline-fixture')) {
+      Object.defineProperty(navigator, 'onLine', { value: false });
+    }
+  });
   let legacy = Boolean(process.env.TUTORFLOW_LEGACY_FIXTURE);
   const outbound: string[] = [];
   const cors = {
@@ -33,6 +40,13 @@ test('verified tutor saves their profile and sees it again after reloading', asy
     if (url.origin === fixtureOrigin) {
       if (!legacy) return route.continue();
       return route.continue({ url: fixtureOrigin + '/__legacy' + url.pathname + url.search });
+    }
+    if (cloudOffline && url.origin === 'https://identitytoolkit.googleapis.com') {
+      return route.abort('internetdisconnected');
+    }
+    if (cloudOffline && url.origin === profileOrigin) {
+      offlineProfileCalls++;
+      return route.abort('internetdisconnected');
     }
     if (url.origin === 'https://identitytoolkit.googleapis.com') {
       if (url.pathname === '/v1/accounts:signInWithPassword') {
@@ -272,7 +286,25 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: test.info().outputPath('workspace-appearance-mobile.png') });
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  // Keep the local app shell available while all cloud routes are disconnected.
+  cloudOffline = true;
+  await page.evaluate(() => sessionStorage.setItem('offline-fixture', '1'));
+  await page.goto('/workspace/students');
+  await expect(page.getByText('Offline view. Changes stay in this browser.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
+  expect(offlineProfileCalls).toBe(0);
+  await page.getByRole('tab', { name: 'More' }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(
+    page.getByText('Unsynced student and guardian records stay in this browser.', { exact: false }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Stay signed in' }).click();
+  await expect(page.getByRole('heading', { name: 'More' })).toBeVisible();
+
+  await page.evaluate(() => sessionStorage.removeItem('offline-fixture'));
+  cloudOffline = false;
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign out and keep local records' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await page.goto('/workspace/more');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();

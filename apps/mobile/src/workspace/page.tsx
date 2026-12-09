@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import { ScrollView, Text, View } from 'react-native';
+import { useWorkspace } from './access';
 import { useAppearance } from './appearance';
 
 export function WorkspacePage({ title, children }: { title: string; children: ReactNode }) {
+  const { offline } = useWorkspace();
   const { palette } = useAppearance();
   return (
     <ScrollView
@@ -20,6 +22,15 @@ export function WorkspacePage({ title, children }: { title: string; children: Re
         >
           {title}
         </Text>
+        {offline && (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{ color: palette.secondary }}
+            className="text-sm"
+          >
+            Offline view. Changes stay in this browser.
+          </Text>
+        )}
         {children}
       </View>
     </ScrollView>

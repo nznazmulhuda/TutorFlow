@@ -23,14 +23,21 @@ export function parseApiOrigin(input?: string): string | null {
 
 type GetToken = (forceRefresh?: boolean) => Promise<string>;
 
-export class ProfileServiceError extends Error {}
+export class ProfileServiceError extends Error {
+  readonly status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 function fail(status: number): never {
   if (status === 401)
-    throw new ProfileServiceError('Your session expired. Sign out and sign in again.');
+    throw new ProfileServiceError('Your session expired. Sign out and sign in again.', status);
   if (status === 403)
     throw new ProfileServiceError(
       'Confirm your email or check that this site can reach the profile service.',
+      status,
     );
   if (status === 400) throw new ProfileServiceError('Check your profile details and try again.');
   throw new ProfileServiceError(

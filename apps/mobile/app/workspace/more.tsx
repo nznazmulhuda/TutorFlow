@@ -9,6 +9,7 @@ export default function WorkspaceMore() {
   const { appearance, choose, palette } = useAppearance();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   async function run(work: () => Promise<void>, failure: string) {
     if (busy) return;
     setBusy(true);
@@ -87,17 +88,53 @@ export default function WorkspaceMore() {
           {error}
         </Text>
       )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ disabled: busy }}
-        disabled={busy}
-        onPress={() => void run(signOut, 'Could not sign out. Please try again.')}
-        className="min-h-12 self-start justify-center"
-      >
-        <Text style={{ color: palette.accent }} className="text-base font-semibold">
-          Sign out
-        </Text>
-      </Pressable>
+      {confirmSignOut ? (
+        <View
+          className="gap-2 rounded-xl border p-4"
+          style={{ borderColor: palette.border, backgroundColor: palette.surface }}
+        >
+          <Text
+            accessibilityRole="header"
+            style={{ color: palette.text }}
+            className="font-semibold text-lg"
+          >
+            Sign out?
+          </Text>
+          <Text style={{ color: palette.secondary }}>
+            Unsynced student and guardian records stay in this browser. Sign back in with the same
+            account to access them.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => void run(signOut, 'Could not sign out. Please try again.')}
+            className="min-h-12 self-start justify-center"
+          >
+            <Text style={{ color: palette.accent }} className="font-semibold">
+              Sign out and keep local records
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => setConfirmSignOut(false)}
+            className="min-h-12 self-start justify-center"
+          >
+            <Text style={{ color: palette.text }}>Stay signed in</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={() => setConfirmSignOut(true)}
+          className="min-h-12 self-start justify-center"
+        >
+          <Text style={{ color: palette.accent }} className="text-base font-semibold">
+            Sign out
+          </Text>
+        </Pressable>
+      )}
     </WorkspacePage>
   );
 }

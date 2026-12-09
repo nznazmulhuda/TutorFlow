@@ -25,6 +25,7 @@ export function openWebAuth() {
   const auth = getAuth(app);
 
   return {
+    projectId: app.options.projectId ?? '',
     subscribe: (listener: (user: User | null) => void) => onIdTokenChanged(auth, listener),
     async signIn(email: string, password: string, rememberOnDevice: boolean) {
       await setPersistence(

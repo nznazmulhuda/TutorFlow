@@ -2,14 +2,21 @@ import type { TutorProfile } from '@tutorflow/validation';
 import type { User } from 'firebase/auth';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
-import { makeProfileClient } from '../auth/profile-client';
+import { makeProfileClient, ProfileServiceError } from '../auth/profile-client';
 import { openWebAuth } from '../auth/web-session';
+import { clearSavedProfile, getSavedProfile, saveVerifiedProfile } from './offline-profile';
 
 type Access =
   | { state: 'loading' }
   | { state: 'unavailable' }
   | { state: 'onboarding' }
-  | { state: 'ready'; tutorId: string; profile: TutorProfile; signOut: () => Promise<void> };
+  | {
+      state: 'ready';
+      tutorId: string;
+      profile: TutorProfile;
+      offline: boolean;
+      signOut: () => Promise<void>;
+    };
 
 type ReadyAccess = Extract<Access, { state: 'ready' }>;
 export const WorkspaceContext = createContext<ReadyAccess | null>(null);
@@ -52,28 +59,49 @@ export function useWorkspaceAccess(retry: number): Access {
         const client = makeProfileClient(process.env.EXPO_PUBLIC_TUTORFLOW_API_ORIGIN, (refresh) =>
           user.getIdToken(refresh),
         );
-        if (!client) {
+        if (!session.projectId || !client) {
           update({ state: 'unavailable' });
           return;
         }
         const request = new AbortController();
         verification = request;
-        // Avoid refetching for routine token refreshes, while revoking UI state immediately on sign-out.
+        // Token refresh for the same account does not reopen the database.
         verifiedAccountId = user.uid;
         update({ state: 'loading' });
-        void client.load(request.signal).then(
-          (profile) => {
-            if (request.signal.aborted) return;
-            update(
-              profile
-                ? { state: 'ready', tutorId: user.uid, profile, signOut: session.signOut }
-                : { state: 'onboarding' },
-            );
-          },
-          () => {
-            if (!request.signal.aborted) update({ state: 'unavailable' });
-          },
-        );
+        const offline = globalThis.navigator?.onLine === false;
+        void (async () => {
+          const profile = offline
+            ? await getSavedProfile(session.projectId, user.uid)
+            : await client.load(request.signal);
+          if (request.signal.aborted) return;
+          if (!profile) {
+            if (!offline) void clearSavedProfile(session.projectId, user.uid).catch(() => {});
+            update({ state: offline ? 'unavailable' : 'onboarding' });
+            return;
+          }
+          if (!offline)
+            await saveVerifiedProfile(session.projectId, user.uid, profile).catch(() => {});
+          if (request.signal.aborted) return;
+          update({
+            state: 'ready',
+            tutorId: user.uid,
+            profile,
+            offline,
+            async signOut() {
+              await session.signOut();
+              await clearSavedProfile(session.projectId, user.uid).catch(() => {});
+            },
+          });
+        })().catch((error: unknown) => {
+          if (request.signal.aborted) return;
+          if (
+            error instanceof ProfileServiceError &&
+            (error.status === 401 || error.status === 403)
+          ) {
+            void clearSavedProfile(session.projectId, user.uid).catch(() => {});
+          }
+          if (!request.signal.aborted) update({ state: 'unavailable' });
+        });
       });
       return () => {
         disposed = true;
