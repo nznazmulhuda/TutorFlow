@@ -64,3 +64,4 @@ export * from './syllabus.ts';
 export * from './exams.ts';
 export * from './student-progress.ts';
 export * from './financial-report.ts';
+export * from './reminders.ts';
