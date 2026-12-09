@@ -1,4 +1,4 @@
-import { checkAborted } from '../workspace/abort';
+import { checkAborted } from '../workspace/abort.ts';
 import { tutorProfileInput } from '@tutorflow/validation';
 import type { TutorProfile } from '@tutorflow/validation';
 

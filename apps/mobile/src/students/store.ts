@@ -1,3 +1,4 @@
+import type { AcademicCollection } from '@tutorflow/validation';
 import {
   addCalendarDays,
   createWallClock,
@@ -259,6 +260,11 @@ function createStudentStore(name: string) {
     return { link, guardian: await guardians.find(link.guardianId) };
   }
 
+  const academicChanges = new Set<() => void>();
+  function notifyAcademicChange() {
+    for (const callback of academicChanges) callback();
+  }
+
   return {
     synchronize(transport: SyncTransport) {
       ensureWritable();
@@ -271,6 +277,22 @@ function createStudentStore(name: string) {
         activeSync = undefined;
       });
       return activeSync;
+    },
+    onAcademicChange(callback: () => void) {
+      academicChanges.add(callback);
+      return () => {
+        academicChanges.delete(callback);
+      };
+    },
+    async synchronizeAcademic(
+      parent: SyncTransport,
+      transportFor: (scope: AcademicCollection) => SyncTransport,
+    ) {
+      // The server checks academic rows against their owning student's parent record.
+      await this.synchronize(parent);
+      await homework().synchronize(transportFor('local_homework'));
+      await syllabus().synchronize(transportFor('local_syllabus'));
+      await exams().synchronize(transportFor('local_exams'));
     },
     onStorageIssue(listener: (message: string) => void) {
       listeners.add(listener);
@@ -297,26 +319,29 @@ function createStudentStore(name: string) {
       return exams().list(studentId);
     },
     async addExam(input: ExamInput) {
-      return db.write(async () => {
+      await db.write(async () => {
         await requireEditable(input.studentId);
         await exams().add(input);
       });
+      notifyAcademicChange();
     },
     async recordExamMarks(studentId: string, examId: string, result: ExamResult) {
-      return db.write(async () => {
+      await db.write(async () => {
         await requireEditable(studentId);
         await exams().recordMarks(studentId, examId, result);
       });
+      notifyAcademicChange();
     },
     async listSyllabus(studentId: string) {
       await records.find(studentId);
       return syllabus().list(studentId);
     },
     async addSyllabusTopic(input: SyllabusInput) {
-      return db.write(async () => {
+      await db.write(async () => {
         await requireEditable(input.studentId);
         await syllabus().add(input);
       });
+      notifyAcademicChange();
     },
     async updateSyllabusStatus(
       studentId: string,
@@ -324,26 +349,29 @@ function createStudentStore(name: string) {
       expected: SyllabusStatus,
       target: SyllabusStatus,
     ) {
-      return db.write(async () => {
+      await db.write(async () => {
         await requireEditable(studentId);
         await syllabus().updateStatus(studentId, id, expected, target);
       });
+      notifyAcademicChange();
     },
     async listHomework(studentId: string) {
       await records.find(studentId);
       return homework().list(studentId);
     },
     async addHomework(input: HomeworkInput) {
-      return db.write(async () => {
+      await db.write(async () => {
         await requireEditable(input.studentId);
         await homework().add(input);
       });
+      notifyAcademicChange();
     },
     async advanceHomework(studentId: string, id: string, expected: HomeworkStatus) {
-      return db.write(async () => {
+      await db.write(async () => {
         await requireEditable(studentId);
         await homework().advance(studentId, id, expected);
       });
+      notifyAcademicChange();
     },
     onReminderInputsChanged(listener: () => void) {
       const clearStudent = db.experimentalSubscribe(['students'], listener);

@@ -1,16 +1,15 @@
-import { checkAborted } from '../workspace/abort';
+import { checkAborted } from '../workspace/abort.ts';
 import type { SyncPullArgs, SyncPullResult, SyncPushArgs } from '@nozbe/watermelondb/sync';
 import { syncPullOutput, syncPushInput } from '@tutorflow/validation';
-import { parseApiOrigin } from '../auth/profile-client';
+import { parseApiOrigin } from '../auth/profile-client.ts';
 
 type GetToken = (refresh?: boolean) => Promise<string>;
 
 export class SyncRequestError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
+  readonly status: number;
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
 }
 
@@ -19,12 +18,12 @@ export type SyncTransport = {
   pushChanges: (args: SyncPushArgs) => Promise<void>;
 };
 
-export function createSyncTransport(
+export function makeSyncRequest(
   input: string | undefined,
   token: GetToken,
   signal: AbortSignal,
   request = fetch,
-): SyncTransport | null {
+) {
   const origin = parseApiOrigin(input);
   if (!origin) return null;
 
@@ -64,6 +63,17 @@ export function createSyncTransport(
     }
   }
 
+  return send;
+}
+
+export function createSyncTransport(
+  input: string | undefined,
+  token: GetToken,
+  signal: AbortSignal,
+  request = fetch,
+): SyncTransport | null {
+  const send = makeSyncRequest(input, token, signal, request);
+  if (!send) return null;
   return {
     async pullChanges({ lastPulledAt, schemaVersion, migration }) {
       const query = new URLSearchParams({
