@@ -17,7 +17,9 @@ const server = createServer({
   sync: sync ? createSyncRepository(sync) : undefined,
   browserOrigin: process.env.BROWSER_ORIGIN,
   profiles: db ? tutorProfileRepository((query) => db.execute(query)) : undefined,
-  verifyIdToken: projectId ? firebaseTokenVerifier(projectId) : undefined,
+  verifyIdToken: projectId
+    ? firebaseTokenVerifier(projectId, process.env.FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON)
+    : undefined,
 });
 
 if (sync) server.addHook('onClose', () => sync.close());

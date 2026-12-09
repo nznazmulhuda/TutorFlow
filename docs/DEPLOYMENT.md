@@ -69,3 +69,11 @@ An Android debug compatibility build was queued on the verified Expo Free plan. 
 The local API uses a service-account JSON outside the checkout, selected by `GOOGLE_APPLICATION_CREDENTIALS`. This local path will not work in a hosted deployment. For Vercel, prefer Google Cloud workload identity federation with a separate production service account where available; this integration must be configured and verified. Keep any fallback credential strictly in server-only secret storage. Never include a service account in Expo config, public environment variables, Git, or build uploads.
 
 Develop on `dev`. The `main` branch is reserved for reviewed production releases and has no application until the first promotion. Run checks locally on `dev`. GitHub Actions run only on pushes to `main`, after promoting a reviewed commit; development pushes do not launch CI or builds. Local environment files, service-account credentials and build outputs stay outside Git.
+
+## Android test API on Vercel Preview
+
+- Use the Fastify app in the monorepo's `apps/api` directory, with access to the shared workspace packages. Deploy `dev` to Preview and leave production `main` untouched.
+- Use the migrated Neon **development** branch for `DATABASE_URL`. Leave `TUTORFLOW_ENABLE_SYNC` unset or off for the initial sign-in test.
+- Set `FIREBASE_PROJECT_ID` to the Android client's matching Firebase project. Use configured ADC where available. If no hosted ADC is available, `FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON` accepts the contents of a matching dev service-account JSON as a server-only secret. Prefer a dedicated minimum-permission dev Firebase Auth service account. Do not copy the PC credential path into Vercel or place server credentials in Expo.
+- Preview protection must allow the Android client to reach this API without a Vercel browser sign-in; do not embed a Vercel bypass token in the APK. Keep Firebase authentication on the protected application endpoints.
+- Confirm `/api/v1/health` is reachable, an unauthenticated `/api/v1/auth/session` returns 401, and a disposable verified tester can create and reload the profile. Health alone does not exercise credentials or Neon. Do not point the APK at the preview until these are verified.
