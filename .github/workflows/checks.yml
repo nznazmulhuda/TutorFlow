@@ -38,3 +38,6 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:web
       - run: pnpm test:web:profile
+      - run: pnpm test:web:profile
+        env:
+          TUTORFLOW_SYNC_FIXTURE: '1'

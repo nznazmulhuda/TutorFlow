@@ -106,3 +106,24 @@ export const syncPullQuery = z.strictObject({
     .pipe(syncMigration.nullable())
     .optional(),
 });
+
+export const syncPullOutput = z.strictObject({
+  timestamp: syncCursor.min(1),
+  changes: z.strictObject({
+    students: z.strictObject({
+      created: z.array(studentWire),
+      updated: z.array(studentWire),
+      deleted: z.array(syncRecordId),
+    }),
+    guardians: z.strictObject({
+      created: z.array(guardianWire),
+      updated: z.array(guardianWire),
+      deleted: z.array(syncRecordId),
+    }),
+    student_guardians: z.strictObject({
+      created: z.array(guardianLinkWire),
+      updated: z.array(guardianLinkWire),
+      deleted: z.array(syncRecordId),
+    }),
+  }),
+});

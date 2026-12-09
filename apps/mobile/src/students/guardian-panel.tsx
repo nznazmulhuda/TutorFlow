@@ -18,11 +18,13 @@ export function GuardianPanel({
   store,
   blocked,
   onBack,
+  onChange,
 }: {
   student: LocalStudent;
   store: Store;
   blocked: boolean;
   onBack: () => void;
+  onChange: () => void;
 }) {
   const { palette } = useAppearance();
   const [rows, setRows] = useState<LocalGuardian[]>();
@@ -56,6 +58,7 @@ export function GuardianPanel({
     try {
       await work();
       setRows(await store.listGuardians(student.id));
+      onChange();
       setDraft(undefined);
       setRemove(undefined);
     } catch (reason) {

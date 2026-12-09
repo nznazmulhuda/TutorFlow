@@ -1,6 +1,7 @@
 import { createServer } from './app.ts';
-import { firebaseTokenVerifier, openCloudDatabase } from './cloud.ts';
+import { firebaseTokenVerifier, openCloudDatabase, openCloudSync } from './cloud.ts';
 
+import { createSyncRepository } from './sync/repository.ts';
 import { tutorProfileRepository } from './db/profile.ts';
 
 export { createServer };
@@ -8,11 +9,18 @@ export { createServer };
 const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
 const databaseUrl = process.env.DATABASE_URL?.trim();
 const db = projectId && databaseUrl ? openCloudDatabase(databaseUrl) : undefined;
+const sync =
+  projectId && databaseUrl && process.env.TUTORFLOW_ENABLE_SYNC === '1'
+    ? openCloudSync(databaseUrl)
+    : undefined;
 const server = createServer({
+  sync: sync ? createSyncRepository(sync) : undefined,
   browserOrigin: process.env.BROWSER_ORIGIN,
   profiles: db ? tutorProfileRepository((query) => db.execute(query)) : undefined,
   verifyIdToken: projectId ? firebaseTokenVerifier(projectId) : undefined,
 });
+
+if (sync) server.addHook('onClose', () => sync.close());
 
 if (import.meta.main) {
   const port = Number(process.env.PORT ?? 4100);

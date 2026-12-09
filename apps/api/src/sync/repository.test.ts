@@ -14,6 +14,7 @@ const sync = createSyncRepository({
 });
 const api = createServer({
   sync,
+  browserOrigin: 'http://localhost:8081',
   verifyIdToken: async (token) => ({
     uid: token.startsWith('b.') ? 'tutor-b' : 'tutor-a',
     emailVerified: !token.startsWith('unverified.'),
@@ -153,4 +154,28 @@ test('rejects unverified sessions, unsupported schema and caller ownership', asy
   duplicate.changes.students.created.push(student);
   duplicate.changes.students.deleted.push(student.id);
   expect((await push(duplicate)).statusCode).toBe(400);
+});
+
+test('browser sync preflight grants only the configured origin and route method', async () => {
+  const headers = {
+    origin: 'http://localhost:8081',
+    'access-control-request-method': 'POST',
+    'access-control-request-headers': 'authorization, content-type',
+  };
+  const preflight = await api.inject({ method: 'OPTIONS', url: '/api/v1/sync/push', headers });
+  expect(preflight.statusCode).toBe(204);
+  expect(preflight.headers['access-control-allow-origin']).toBe(headers.origin);
+  expect(preflight.headers['access-control-allow-methods']).toBe('POST');
+  expect(
+    (await api.inject({ method: 'OPTIONS', url: '/api/v1/sync/pull', headers })).statusCode,
+  ).toBe(403);
+  expect(
+    (
+      await api.inject({
+        method: 'OPTIONS',
+        url: '/api/v1/sync/push',
+        headers: { ...headers, origin: 'https://other.example' },
+      })
+    ).statusCode,
+  ).toBe(403);
 });

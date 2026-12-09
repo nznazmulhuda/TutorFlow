@@ -17,7 +17,7 @@ export function parseBrowserOrigin(value?: string): string | undefined {
   return url.origin;
 }
 
-export function createProfileCors(browserOrigin?: string) {
+export function createRouteCors(browserOrigin: string | undefined, methods: readonly string[]) {
   return (request: FastifyRequest, reply: FastifyReply) => {
     reply.header('Vary', 'Origin');
     const origin = request.headers.origin;
@@ -33,7 +33,8 @@ export function createProfileCors(browserOrigin?: string) {
       const raw = request.headers['access-control-request-headers'];
       const allowedHeaders = new Set(['authorization', 'content-type']);
       if (
-        (method !== 'GET' && method !== 'PUT') ||
+        typeof method !== 'string' ||
+        !methods.includes(method) ||
         (raw !== undefined &&
           (typeof raw !== 'string' ||
             raw.split(',').some((name) => !allowedHeaders.has(name.trim().toLowerCase()))))
@@ -42,7 +43,7 @@ export function createProfileCors(browserOrigin?: string) {
         return false;
       }
       reply.header('Access-Control-Allow-Origin', browserOrigin);
-      reply.header('Access-Control-Allow-Methods', 'GET, PUT');
+      reply.header('Access-Control-Allow-Methods', methods.join(', '));
       reply.header('Access-Control-Allow-Headers', 'Authorization, Content-Type');
       reply.code(204).send();
       return false;
@@ -52,3 +53,5 @@ export function createProfileCors(browserOrigin?: string) {
     return true;
   };
 }
+
+export const createProfileCors = (origin?: string) => createRouteCors(origin, ['GET', 'PUT']);

@@ -69,8 +69,9 @@ export function createServer({
     const identity = await authenticate(request, reply);
     return identity ? { uid: identity.uid } : reply;
   });
-  registerTutorProfile(server, authenticate, profiles, parseBrowserOrigin(browserOrigin));
-  registerSync(server, authenticate, sync);
+  const origin = parseBrowserOrigin(browserOrigin);
+  registerTutorProfile(server, authenticate, profiles, origin);
+  registerSync(server, authenticate, sync, origin);
 
   return server;
 }

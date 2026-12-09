@@ -22,6 +22,10 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   let saves = 0;
   let cloudOffline = false;
   let offlineProfileCalls = 0;
+  const syncFixture = process.env.TUTORFLOW_SYNC_FIXTURE === '1';
+  let syncPushes = 0;
+  let syncFailures = 0;
+  const empty = () => ({ created: [], updated: [], deleted: [] });
   await page.addInitScript(() => {
     if (sessionStorage.getItem('offline-fixture')) {
       Object.defineProperty(navigator, 'onLine', { value: false });
@@ -31,7 +35,7 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   const outbound: string[] = [];
   const cors = {
     'Access-Control-Allow-Origin': fixtureOrigin,
-    'Access-Control-Allow-Methods': 'GET, PUT',
+    'Access-Control-Allow-Methods': 'GET, PUT, POST',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
   };
   await page.route('**/*', async (route) => {
@@ -78,6 +82,27 @@ test('verified tutor saves their profile and sees it again after reloading', asy
           },
         });
       }
+    }
+    if (syncFixture && url.origin === profileOrigin && url.pathname.startsWith('/api/v1/sync/')) {
+      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      expect([token, otherToken].map((value) => 'Bearer ' + value)).toContain(
+        request.headers().authorization,
+      );
+      if (request.method() === 'POST') {
+        syncPushes++;
+        if (syncFailures === 0) {
+          syncFailures++;
+          return route.fulfill({ status: 503, headers: cors, json: { error: 'FIXTURE_RETRY' } });
+        }
+        return route.fulfill({ status: 204, headers: cors });
+      }
+      return route.fulfill({
+        headers: cors,
+        json: {
+          timestamp: 1,
+          changes: { students: empty(), guardians: empty(), student_guardians: empty() },
+        },
+      });
     }
     if (url.origin === profileOrigin && url.pathname === '/api/v1/users/me') {
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
@@ -133,6 +158,7 @@ test('verified tutor saves their profile and sees it again after reloading', asy
 
   await page.getByRole('tab', { name: 'Students' }).click();
   await expect(page.getByText('No students yet.')).toBeVisible();
+  if (syncFixture) await expect(page.getByText('Sync completed.')).toBeVisible();
   await page.context().setOffline(true);
   await page.getByRole('button', { name: 'Add student' }).click();
   await page.getByRole('textbox', { name: 'Full name' }).fill('Synthetic Student');
@@ -191,6 +217,11 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   await expect(page.getByText('No students yet.')).toBeVisible();
   await archivedOnDisk('archived');
   await page.context().setOffline(false);
+  if (syncFixture) {
+    await expect.poll(() => syncFailures).toBe(1);
+    await expect.poll(() => syncPushes).toBeGreaterThanOrEqual(2);
+    await expect(page.getByText('Sync completed.')).toBeVisible();
+  }
   await page.reload();
   await page.getByRole('button', { name: 'Show archived students' }).click();
   await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();

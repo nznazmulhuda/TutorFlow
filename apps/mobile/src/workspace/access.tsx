@@ -15,6 +15,7 @@ type Access =
       tutorId: string;
       profile: TutorProfile;
       offline: boolean;
+      getIdToken: (refresh?: boolean) => Promise<string>;
       signOut: () => Promise<void>;
     };
 
@@ -87,6 +88,10 @@ export function useWorkspaceAccess(retry: number): Access {
             tutorId: user.uid,
             profile,
             offline,
+            getIdToken(refresh) {
+              request.signal.throwIfAborted();
+              return user.getIdToken(refresh);
+            },
             async signOut() {
               await session.signOut();
               await clearSavedProfile(session.projectId, user.uid).catch(() => {});

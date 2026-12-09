@@ -37,6 +37,7 @@ export {
   syncCollections,
   syncCursor,
   syncMigration,
+  syncPullOutput,
   syncPullQuery,
   syncPushInput,
 } from './sync.ts';

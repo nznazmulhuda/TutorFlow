@@ -1,6 +1,7 @@
 import { studentCreate, type StudentCreate } from '@tutorflow/validation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
+import { useStudentSync } from '../../src/sync/use-student-sync';
 import { MainButton } from '../../src/auth/auth-controls';
 import { GuardianPanel } from '../../src/students/guardian-panel';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
@@ -54,7 +55,7 @@ function amountInMinorUnits(value: string) {
 }
 
 export default function StudentsScreen() {
-  const { tutorId } = useWorkspace();
+  const { tutorId, getIdToken } = useWorkspace();
   const { palette } = useAppearance();
   const [store, setStore] = useState<Store>();
   const [rows, setRows] = useState<LocalStudent[]>([]);
@@ -66,6 +67,14 @@ export default function StudentsScreen() {
   const [error, setError] = useState<string>();
   const [storageIssue, setStorageIssue] = useState<string>();
   const [retry, setRetry] = useState(0);
+  const refreshStudents = useCallback(async () => {
+    if (store) setRows(await store.list());
+  }, [store]);
+  const { status: syncStatus, trigger: triggerSync } = useStudentSync(
+    store,
+    getIdToken,
+    refreshStudents,
+  );
 
   useEffect(() => {
     let stopped = false;
@@ -102,6 +111,7 @@ export default function StudentsScreen() {
     try {
       await work(store);
       setRows(await store.list());
+      triggerSync(500);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not save the student.');
     } finally {
@@ -152,8 +162,25 @@ export default function StudentsScreen() {
   return (
     <WorkspacePage title="Students">
       <Text style={{ color: palette.secondary }} className="text-base leading-6">
-        Student records are stored in this browser. Cloud sync is not connected yet.
+        {syncStatus === 'disabled'
+          ? 'Student records are stored in this browser. Cloud sync is disabled.'
+          : (
+              {
+                waiting: 'Waiting to sync local records.',
+                syncing: 'Syncing to TutorFlow…',
+                synced: 'Sync completed.',
+                offline: 'Offline. Changes stay in this browser.',
+                error: 'Could not sync. Local changes are kept.',
+              } as const
+            )[syncStatus]}
       </Text>
+      {store && syncStatus !== 'disabled' && (
+        <MainButton
+          label="Sync now"
+          disabled={syncStatus === 'syncing' || syncStatus === 'offline' || !!storageIssue}
+          onPress={() => triggerSync()}
+        />
+      )}
       {storageIssue && (
         <View className="gap-3">
           <Text accessibilityRole="alert" style={{ color: palette.danger }}>
@@ -171,6 +198,7 @@ export default function StudentsScreen() {
           student={guardianStudent}
           store={store}
           blocked={!!storageIssue}
+          onChange={() => triggerSync(500)}
           onBack={() => setGuardianStudent(undefined)}
         />
       )}

@@ -1,5 +1,7 @@
 import { Database, Model, Q, appSchema, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
+import { synchronize } from '@nozbe/watermelondb/sync';
+import type { SyncTransport } from '../sync/transport';
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
 import {
   guardianCreate,
@@ -161,6 +163,7 @@ type StudentStore = ReturnType<typeof createStudentStore>;
 
 function createStudentStore(name: string) {
   let issue: string | undefined;
+  let activeSync: Promise<void> | undefined;
   const listeners = new Set<(message: string) => void>();
   function fail(message: string) {
     issue = message;
@@ -208,6 +211,18 @@ function createStudentStore(name: string) {
   }
 
   return {
+    synchronize(transport: SyncTransport) {
+      ensureWritable();
+      if (activeSync) return activeSync;
+      activeSync = synchronize({
+        database: db,
+        ...transport,
+        migrationsEnabledAtVersion: 1,
+      }).finally(() => {
+        activeSync = undefined;
+      });
+      return activeSync;
+    },
     onStorageIssue(listener: (message: string) => void) {
       listeners.add(listener);
       if (issue) listener(issue);

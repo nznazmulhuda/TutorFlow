@@ -1,5 +1,6 @@
 import { syncPullQuery, syncPushInput } from '@tutorflow/validation';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { createRouteCors } from './profile-cors.ts';
 import { SyncConflict, type SyncRepository } from '../sync/repository.ts';
 
 type Authenticate = (
@@ -17,7 +18,19 @@ export function registerSync(
   server: FastifyInstance,
   auth: Authenticate,
   repository?: SyncRepository,
+  browserOrigin?: string,
 ) {
+  const pullCors = createRouteCors(browserOrigin, ['GET']);
+  const pushCors = createRouteCors(browserOrigin, ['POST']);
+  server.options('/api/v1/sync/pull', (request, reply) => {
+    pullCors(request, reply);
+    return reply;
+  });
+  server.options('/api/v1/sync/push', (request, reply) => {
+    pushCors(request, reply);
+    return reply;
+  });
+
   async function context(request: FastifyRequest, reply: FastifyReply) {
     const identity = await auth(request, reply);
     if (!identity) return null;
@@ -33,6 +46,7 @@ export function registerSync(
   }
 
   server.get('/api/v1/sync/pull', async (request, reply) => {
+    if (!pullCors(request, reply)) return reply;
     const scoped = await context(request, reply);
     if (!scoped) return reply;
     const parsed = syncPullQuery.safeParse(request.query);
@@ -50,6 +64,7 @@ export function registerSync(
   });
 
   server.post('/api/v1/sync/push', async (request, reply) => {
+    if (!pushCors(request, reply)) return reply;
     const scoped = await context(request, reply);
     if (!scoped) return reply;
     const parsed = syncPushInput.safeParse(request.body);
