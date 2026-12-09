@@ -203,6 +203,7 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
   }
   return {
     listPlans: studentPlans,
+    issuedBalances,
     async readMonthlyFinancialReport(month: string) {
       return db.read(async () => {
         const [entries, costs] = await Promise.all([

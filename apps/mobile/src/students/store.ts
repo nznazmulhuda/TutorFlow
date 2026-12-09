@@ -1,3 +1,9 @@
+import {
+  addCalendarDays,
+  createWallClock,
+  dashboardAgenda,
+  planLocalReminders,
+} from '@tutorflow/validation';
 import { withWorkspaceLease } from '../db/workspace-lease';
 import { Database, Model, Q, appSchema, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
@@ -338,6 +344,34 @@ function createStudentStore(name: string) {
         await requireEditable(studentId);
         await homework().advance(studentId, id, expected);
       });
+    },
+    async readLocalReminders(now: number, timezone: string) {
+      const today = createWallClock(timezone).dateAt(now);
+      const noon = Date.parse(today + 'T12:00:00Z');
+      const day = 86_400_000;
+      const [students, rules, moves, results, invoiceBalances] = await Promise.all([
+        records.query().fetch(),
+        schedules().list(),
+        schedules().listReplacements(),
+        schedules().listAttendance(noon - 2 * day, noon + 8 * day),
+        billing().issuedBalances(today),
+      ]);
+      const activeIds = new Set(
+        students
+          .map((row) => row.toStudent())
+          .filter((row) => row.status === 'active')
+          .map((row) => row.id),
+      );
+      const days = Array.from({ length: 7 }, (_, index) => {
+        const on = addCalendarDays(today, index);
+        return {
+          on,
+          classes: dashboardAgenda(rules, moves, results, on, timezone, now).filter((row) =>
+            activeIds.has(row.studentId),
+          ),
+        };
+      });
+      return planLocalReminders({ now, timezone, days, invoices: invoiceBalances });
     },
     async readMonthlyFinancialReport(month: string) {
       return billing().readMonthlyFinancialReport(month);

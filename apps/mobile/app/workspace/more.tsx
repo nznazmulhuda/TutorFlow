@@ -1,6 +1,7 @@
 import { Link } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { ReminderSettings } from '../../src/reminders/settings';
 import { useWorkspace } from '../../src/workspace/access';
 import { appearanceChoices, useAppearance } from '../../src/workspace/appearance';
 import { WorkspacePage } from '../../src/workspace/page';
@@ -26,6 +27,7 @@ export default function WorkspaceMore() {
 
   return (
     <WorkspacePage title="More">
+      <ReminderSettings />
       <Link href="/workspace/finance-report" asChild>
         <Pressable accessibilityRole="link" className="min-h-12 justify-center self-start">
           <Text className="text-base font-semibold" style={{ color: palette.accent }}>

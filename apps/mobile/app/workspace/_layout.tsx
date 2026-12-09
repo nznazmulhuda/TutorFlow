@@ -1,6 +1,7 @@
 import { Redirect, Tabs } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
+import { ReminderSession } from '../../src/reminders/session';
 import { MainButton } from '../../src/auth/auth-controls';
 import { WorkspaceContext, useWorkspaceAccess } from '../../src/workspace/access';
 import { useAppearance, WorkspaceAppearance } from '../../src/workspace/appearance';
@@ -64,6 +65,7 @@ export default function WorkspaceLayout() {
   return (
     <WorkspaceContext.Provider value={access}>
       <WorkspaceAppearance key={access.tutorId} tutorId={access.tutorId}>
+        <ReminderSession />
         <WorkspaceTabs />
       </WorkspaceAppearance>
     </WorkspaceContext.Provider>

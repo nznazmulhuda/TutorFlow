@@ -85,3 +85,9 @@
 - Expenses can now be corrected from history using prefilled details and a required reason. The original is retained and a reversal and replacement are added in one local transaction. Retry IDs prevent duplicate correction entries; financial reports use the corrected dates and amounts. Full browser interaction QA is still pending.
 
 - Local Web readiness pass: lint, typecheck, and all 82 tests from `pnpm test` passed (52 validation, 19 API, 9 mobile unit, 2 sync). See [WEB_ACCEPTANCE.md](WEB_ACCEPTANCE.md) for the remaining synthetic and signed-in browser checks. This does not certify the native or production milestones.
+
+## Android development
+
+- Android workspace sign-in now uses Firebase Auth's React Native persistence and opens the shared tutor UI, backed by separate account-scoped WatermelonDB SQLite stores. No Web browser records are copied to the phone. The Android JavaScript export passed; SQLite bridge behavior and Firebase sign-in on a device still require verification.
+- Android files use Expo secure IDs and the local system share sheet for TXT receipts and CSV reports. Local notifications are opt-in from More, using generic lock-screen-safe text, a seven-day rolling window, stable keys, and refresh on route changes and foreground. Android permission, exact-alarm behavior, and lock-screen delivery still need device testing.
+- This checkout's API origin is loopback. Physical-device sign-in/profile needs an authorized reachable HTTPS dev API, or a connected device with ADB reverse and a test configuration that permits loopback HTTP. No production deployment or Android APK has been made yet.

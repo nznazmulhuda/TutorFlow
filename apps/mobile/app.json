@@ -17,7 +17,8 @@
       "expo-sharing"
     ],
     "android": {
-      "package": "com.nazmulhuda.tutorflow"
+      "package": "com.nazmulhuda.tutorflow",
+      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"]
     },
     "ios": {
       "bundleIdentifier": "com.nazmulhuda.tutorflow"
