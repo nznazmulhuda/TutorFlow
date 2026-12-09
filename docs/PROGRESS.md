@@ -81,3 +81,5 @@
 
 - The monthly finance screen now opens an isolated, local browser print view with summary, payment and expense breakdowns, and dated outstanding balances. Choose “Save as PDF” in the browser dialog. Private data is rendered as plain text in a blank frame, never uploaded. Type checks, shared validation tests, and Expo route smoke passed; the actual PDF/print dialog is part of later browser QA.
 - Milestone 5 core Web sections are implemented but not formally accepted. Caveats still include expense editing via reversal/re-entry rather than overwriting, local-only academic and financial records, and no signed-in end-to-end acceptance or native/production verification.
+
+- Expenses can now be corrected from history using prefilled details and a required reason. The original is retained and a reversal and replacement are added in one local transaction. Retry IDs prevent duplicate correction entries; financial reports use the corrected dates and amounts. Full browser interaction QA is still pending.

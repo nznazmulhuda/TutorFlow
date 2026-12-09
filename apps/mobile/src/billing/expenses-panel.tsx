@@ -2,7 +2,9 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import {
+  decimalBdt,
   expenseCategories,
+  type ExpenseCorrection,
   expenseTotals,
   type ExpenseEvent,
   type ExpenseInput,
@@ -22,22 +24,25 @@ export function ExpensesPanel({
   today,
   list,
   append,
+  correct,
   disabled,
 }: {
   today: string;
   disabled: boolean;
   list: () => Promise<ExpenseEvent[]>;
+  correct: (input: ExpenseCorrection, today: string) => Promise<boolean>;
   append: (input: ExpenseInput, today: string) => Promise<boolean>;
 }) {
   const { palette } = useAppearance();
   const [events, setEvents] = useState<ExpenseEvent[]>([]);
   const [ready, setReady] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [form, setForm] = useState<{ id: string; expenseId?: string }>();
+  const [form, setForm] = useState<{ id: string; expenseId?: string; correcting?: boolean }>();
   const [on, setDate] = useState(today);
   const [category, setCategory] = useState<(typeof expenseCategories)[number]>('travel');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
+  const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -63,15 +68,16 @@ export function ExpensesPanel({
   );
   const { totalMinor, reversed } = expenseTotals(events, today.slice(0, 7));
 
-  function begin(expenseId?: string) {
+  function begin(expenseId?: string, original?: Extract<ExpenseEvent, { kind: 'expense' }>) {
     setMessage('');
     setError('');
-    setDate(today);
-    setCategory('travel');
-    setAmount('');
-    setNote('');
+    setDate(original?.on ?? today);
+    setCategory(original?.category ?? 'travel');
+    setAmount(original ? decimalBdt(original.amountMinor) : '');
+    setNote(original?.note ?? '');
+    setReason('');
     setExpanded(true);
-    setForm({ id: crypto.randomUUID(), expenseId });
+    setForm({ id: crypto.randomUUID(), expenseId, correcting: !!original });
   }
 
   async function save() {
@@ -81,14 +87,31 @@ export function ExpensesPanel({
     setError('');
     try {
       const base = { id: form.id, on: on.trim() };
-      await append(
-        form.expenseId
-          ? { ...base, kind: 'reversal', expenseId: form.expenseId, reason: note }
-          : { ...base, kind: 'expense', amountMinor: amountMinor(amount), category, note },
-        today,
-      );
+      if (form.correcting && form.expenseId) {
+        await correct(
+          {
+            id: form.id,
+            originalId: form.expenseId,
+            reason,
+            replacement: { on: base.on, amountMinor: amountMinor(amount), category, note },
+          },
+          today,
+        );
+      } else
+        await append(
+          form.expenseId
+            ? { ...base, kind: 'reversal', expenseId: form.expenseId, reason: note }
+            : { ...base, kind: 'expense', amountMinor: amountMinor(amount), category, note },
+          today,
+        );
       setForm(undefined);
-      setMessage(form.expenseId ? 'Expense reversed.' : 'Expense recorded.');
+      setMessage(
+        form.correcting
+          ? 'Expense corrected.'
+          : form.expenseId
+            ? 'Expense reversed.'
+            : 'Expense recorded.',
+      );
       setEvents(await list());
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not save this expense.');
@@ -131,8 +154,17 @@ export function ExpensesPanel({
       )}
       {form && (
         <View className="gap-2">
-          <Field label="Expense date (YYYY-MM-DD)" value={on} change={setDate} disabled={busy} />
-          {!form.expenseId && (
+          <Field
+            label={
+              form.expenseId && !form.correcting
+                ? 'Reversal date (YYYY-MM-DD)'
+                : 'Expense date (YYYY-MM-DD)'
+            }
+            value={on}
+            change={setDate}
+            disabled={busy}
+          />
+          {(!form.expenseId || form.correcting) && (
             <>
               <View className="flex-row flex-wrap gap-2">
                 {expenseCategories.map((item) => (
@@ -155,13 +187,36 @@ export function ExpensesPanel({
             </>
           )}
           <Field
-            label={form.expenseId ? 'Reason for reversal' : 'Expense note (optional)'}
+            label={
+              form.expenseId && !form.correcting ? 'Reason for reversal' : 'Expense note (optional)'
+            }
             value={note}
             change={setNote}
             disabled={busy}
           />
+          {form.correcting && (
+            <>
+              <Text style={{ color: palette.secondary }}>
+                The original entry stays in history. Totals use the corrected entry.
+              </Text>
+              <Field
+                label="Reason for correction"
+                value={reason}
+                change={setReason}
+                disabled={busy}
+              />
+            </>
+          )}
           <MainButton
-            label={busy ? 'Saving…' : form.expenseId ? 'Confirm expense reversal' : 'Save expense'}
+            label={
+              busy
+                ? 'Saving…'
+                : form.correcting
+                  ? 'Save expense correction'
+                  : form.expenseId
+                    ? 'Confirm expense reversal'
+                    : 'Save expense'
+            }
             disabled={busy || disabled}
             onPress={() => void save()}
           />
@@ -193,11 +248,18 @@ export function ExpensesPanel({
               !!event.note && <Text style={{ color: palette.secondary }}>{event.note}</Text>
             )}
             {event.kind === 'expense' && !reversed.has(event.id) && (
-              <Choice
-                title={'Reverse expense on ' + event.on}
-                disabled={disabled || !!form}
-                onPress={() => begin(event.id)}
-              />
+              <View className="flex-row flex-wrap gap-2">
+                <Choice
+                  title={'Correct expense on ' + event.on}
+                  disabled={disabled || !!form}
+                  onPress={() => begin(event.id, event)}
+                />
+                <Choice
+                  title={'Reverse expense on ' + event.on}
+                  disabled={disabled || !!form}
+                  onPress={() => begin(event.id)}
+                />
+              </View>
             )}
           </View>
         ))}

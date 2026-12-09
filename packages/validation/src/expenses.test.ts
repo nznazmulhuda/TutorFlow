@@ -1,5 +1,10 @@
 import { expect, test } from 'vitest';
-import { expenseTotals, nextExpense, type ExpenseInput } from './expenses.ts';
+import {
+  expenseTotals,
+  nextExpense,
+  nextExpenseCorrection,
+  type ExpenseInput,
+} from './expenses.ts';
 
 const today = '2026-12-10';
 const travel = {
@@ -44,4 +49,39 @@ test('reversals correct the original month without deleting the original entry',
   expect(nextExpense(reversal, corrected, today)).toBeNull();
   expect(() => nextExpense({ ...reversal, id: 'another' }, corrected, today)).toThrow(/already/);
   expect(() => nextExpense({ ...reversal, on: '2026-11-01' }, entries, today)).toThrow(/before/);
+});
+
+test('a correction replaces an entry once and retains the original', () => {
+  const entries = [nextExpense(printing, [], today)!];
+  const input = {
+    id: 'correct1',
+    originalId: 'print1',
+    reason: 'Receipt amount corrected',
+    replacement: { on: '2026-12-01', category: 'printing', amountMinor: 5010 } as const,
+  };
+  const events = nextExpenseCorrection(input, entries, today)!;
+  expect(events.map((event) => event.kind)).toEqual(['reversal', 'expense']);
+  expect(expenseTotals([...entries, ...events], '2026-11').totalMinor).toBe(0);
+  expect(expenseTotals([...entries, ...events], '2026-12').totalMinor).toBe(5010);
+  expect(nextExpenseCorrection(input, [...entries, ...events], today)).toBeNull();
+  expect(() =>
+    nextExpenseCorrection(
+      { ...input, replacement: { ...input.replacement, amountMinor: 10 } },
+      [...entries, ...events],
+      today,
+    ),
+  ).toThrow();
+});
+
+test('an invalid replacement or mismatched retry cannot create a standalone correction', () => {
+  const entries = [nextExpense(printing, [], today)!];
+  const input = {
+    id: 'correct1',
+    originalId: 'print1',
+    reason: 'Wrong amount',
+    replacement: { on: '2026-12-01', category: 'printing', amountMinor: 0 } as const,
+  };
+  expect(() => nextExpenseCorrection(input, entries, today)).toThrow();
+  expect(entries).toHaveLength(1);
+  expect(expenseTotals(entries, '2026-11').totalMinor).toBe(4004);
 });

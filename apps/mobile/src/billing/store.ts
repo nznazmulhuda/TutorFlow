@@ -10,6 +10,8 @@ import {
   type BillingPause,
   expenseEvent,
   nextExpense,
+  nextExpenseCorrection,
+  type ExpenseCorrection,
   type ExpenseEvent,
   type ExpenseInput,
   invoicesThrough,
@@ -241,6 +243,23 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
       });
     },
     listExpenses,
+    async correctExpense(input: ExpenseCorrection, today: string) {
+      return db.write(async () => {
+        if (issue) throw new Error(issue);
+        const correction = nextExpenseCorrection(input, await listExpenses(), today);
+        if (!correction) return false;
+        // One storage batch prevents a crash from leaving a reversal without its replacement.
+        await db.batch(
+          ...correction.map((event) =>
+            expenses.prepareCreate((draft) => {
+              draft._raw.id = 'expense:' + event.id;
+              draft.write(event);
+            }),
+          ),
+        );
+        return true;
+      });
+    },
     async appendExpense(input: ExpenseInput, today: string) {
       return db.write(async () => {
         if (issue) throw new Error(issue);

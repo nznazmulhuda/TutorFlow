@@ -479,6 +479,7 @@ export default function PaymentsScreen() {
           disabled={!!issue}
           list={store.listExpenses}
           append={store.appendExpense}
+          correct={store.correctExpense}
         />
       )}
     </WorkspacePage>

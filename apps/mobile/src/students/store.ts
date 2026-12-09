@@ -17,6 +17,7 @@ import {
   type BillingPlan,
   type BillingPause,
   type ExpenseInput,
+  type ExpenseCorrection,
   type ExamInput,
   type ExamResult,
   type GuardianCreate,
@@ -351,6 +352,10 @@ function createStudentStore(name: string) {
     },
     async listExpenses() {
       return billing().listExpenses();
+    },
+    async correctExpense(input: ExpenseCorrection, today: string) {
+      ensureWritable();
+      return billing().correctExpense(input, today);
     },
     async appendExpense(input: ExpenseInput, today: string) {
       ensureWritable();

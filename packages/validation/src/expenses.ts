@@ -62,3 +62,42 @@ export function nextExpense(input: ExpenseInput, entries: readonly ExpenseEvent[
   expenseTotals([...entries, event], event.on.slice(0, 7));
   return event;
 }
+
+type NewExpense = Extract<ExpenseInput, { kind: 'expense' }>;
+export type ExpenseCorrection = {
+  id: string;
+  originalId: string;
+  reason: string;
+  replacement: Pick<NewExpense, 'on' | 'category' | 'amountMinor' | 'note'>;
+};
+
+export function nextExpenseCorrection(
+  input: ExpenseCorrection,
+  entries: readonly ExpenseEvent[],
+  today: string,
+) {
+  const reversal = nextExpense(
+    {
+      kind: 'reversal',
+      id: input.id + '_undo',
+      expenseId: input.originalId,
+      on: today,
+      reason: input.reason,
+    },
+    entries,
+    today,
+  );
+  const replacement = nextExpense(
+    {
+      ...input.replacement,
+      kind: 'expense',
+      id: input.id + '_new',
+    },
+    reversal ? [...entries, reversal] : entries,
+    today,
+  );
+  if (!reversal && !replacement) return null;
+  if (!reversal || !replacement)
+    throw new Error('This correction conflicts with existing history.');
+  return [reversal, replacement] as const;
+}
