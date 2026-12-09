@@ -3,6 +3,7 @@ import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrat
 import { synchronize } from '@nozbe/watermelondb/sync';
 import type { SyncTransport } from '../sync/transport';
 import { createScheduleStore } from '../scheduling/store';
+import { createExamStore } from '../academics/exam-store';
 import { createSyllabusStore } from '../academics/syllabus-store';
 import { createHomeworkStore } from '../academics/homework-store';
 import { createBillingStore } from '../billing/store';
@@ -15,6 +16,8 @@ import {
   type BillingPlan,
   type BillingPause,
   type ExpenseInput,
+  type ExamInput,
+  type ExamResult,
   type GuardianCreate,
   type HomeworkInput,
   type HomeworkStatus,
@@ -231,6 +234,11 @@ function createStudentStore(name: string) {
     return (syllabusStore ??= createSyllabusStore(name, fail));
   }
 
+  let examStore: ReturnType<typeof createExamStore> | undefined;
+  function exams() {
+    return (examStore ??= createExamStore(name, fail));
+  }
+
   async function requireEditable(studentId: string) {
     ensureWritable();
     const student = await records.find(studentId);
@@ -264,6 +272,22 @@ function createStudentStore(name: string) {
       return () => {
         listeners.delete(listener);
       };
+    },
+    async listExams(studentId: string) {
+      await records.find(studentId);
+      return exams().list(studentId);
+    },
+    async addExam(input: ExamInput) {
+      return db.write(async () => {
+        await requireEditable(input.studentId);
+        await exams().add(input);
+      });
+    },
+    async recordExamMarks(studentId: string, examId: string, result: ExamResult) {
+      return db.write(async () => {
+        await requireEditable(studentId);
+        await exams().recordMarks(studentId, examId, result);
+      });
     },
     async listSyllabus(studentId: string) {
       await records.find(studentId);
