@@ -36,12 +36,6 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lint && pnpm typecheck && pnpm test
       - name: Verify approved HTTPS QA backend and Firebase client configuration
         env:
           TUTORFLOW_ANDROID_TEST_API_ORIGIN: https://tutorflowapi.vercel.app
@@ -58,6 +52,12 @@ jobs:
           }
           NODE
           echo 'QA backend: HTTPS health and anonymous auth checks passed; device sign-in is not yet verified.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint && pnpm typecheck && pnpm test
       - name: Generate native Android project on the runner
         working-directory: apps/mobile
         run: |
