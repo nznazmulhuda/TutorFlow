@@ -3,12 +3,14 @@ import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrat
 import { synchronize } from '@nozbe/watermelondb/sync';
 import type { SyncTransport } from '../sync/transport';
 import { createScheduleStore } from '../scheduling/store';
+import { createBillingStore } from '../billing/store';
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
 import {
   guardianCreate,
   studentCreate,
   studentStatuses,
   type AttendanceInput,
+  type BillingPlan,
   type GuardianCreate,
   type ReplacementInput,
   type StudentCreate,
@@ -205,6 +207,11 @@ function createStudentStore(name: string) {
     return (scheduleStore ??= createScheduleStore(name, fail));
   }
 
+  let billingStore: ReturnType<typeof createBillingStore> | undefined;
+  function billing() {
+    return (billingStore ??= createBillingStore(name, fail));
+  }
+
   async function requireEditable(studentId: string) {
     ensureWritable();
     const student = await records.find(studentId);
@@ -238,6 +245,32 @@ function createStudentStore(name: string) {
       return () => {
         listeners.delete(listener);
       };
+    },
+    async listBillingPlans(studentId: string) {
+      return billing().listPlans(studentId);
+    },
+    async listInvoices(studentId: string) {
+      return billing().listInvoices(studentId);
+    },
+    async addBillingPlan(studentId: string, values: BillingPlan) {
+      return db.write(async () => {
+        await requireEditable(studentId);
+        return billing().addPlan(studentId, values);
+      });
+    },
+    async catchUpInvoices(studentId: string, today: string) {
+      return db.write(async () => {
+        await requireEditable(studentId);
+        const classes = await schedules().listStudentAttendance(studentId);
+        const eligible = classes
+          .filter((row) => row.outcome.status === 'completed')
+          .map((row) => ({
+            // A replacement uses the original occurrence identity to avoid billing the same lesson twice.
+            id: row.scheduleId + '_' + (row.originalLocalDate ?? row.localDate),
+            on: row.localDate,
+          }));
+        return billing().catchUp(studentId, eligible, today);
+      });
     },
     async listAttendance(from: number, through: number) {
       return schedules().listAttendance(from, through);

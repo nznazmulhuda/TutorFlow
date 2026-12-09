@@ -120,3 +120,62 @@ export function invoiceBalance(
     advanceMinor: Math.max(0, paid - net),
   };
 }
+
+export const issuedInvoice = z.strictObject({
+  key: z.string().min(1).max(210),
+  studentId: id,
+  versionId: id,
+  opensOn: enrollmentDate,
+  closesOn: enrollmentDate,
+  dueOn: enrollmentDate,
+  amountMinor: minorUnits.refine((value) => value > 0),
+  sessionIds: z.array(id).max(366),
+});
+export type IssuedInvoice = z.output<typeof issuedInvoice>;
+
+export function invoicesThrough(
+  studentId: string,
+  plans: readonly BillingPlan[],
+  alreadyIssued: readonly IssuedInvoice[],
+  sessions: readonly z.input<typeof billableClass>[],
+  through: string,
+): IssuedInvoice[] {
+  id.parse(studentId);
+  enrollmentDate.parse(through);
+  const versions = [...plans].sort((a, b) => a.startsOn.localeCompare(b.startsOn));
+  const issued = alreadyIssued.filter((row) => row.studentId === studentId);
+  const keys = new Set(issued.map((row) => row.key));
+  const consumed = new Set(issued.flatMap((row) => row.sessionIds));
+  const candidates: IssuedInvoice[] = [];
+  for (const [index, plan] of versions.entries()) {
+    if (plan.startsOn > through) break;
+    const next = versions[index + 1];
+    const limit = next && next.startsOn <= through ? addCalendarDays(next.startsOn, -1) : through;
+    if (plan.kind === 'class-based') {
+      const periods = classBillingPeriods(
+        plan,
+        sessions.filter((row) => row.on <= limit && !consumed.has(row.id)),
+      );
+      for (const period of periods) {
+        if (keys.has(period.key)) continue;
+        candidates.push(issuedInvoice.parse({ ...period, studentId, versionId: plan.versionId }));
+        keys.add(period.key);
+        for (const session of period.sessionIds) consumed.add(session);
+      }
+      continue;
+    }
+
+    // Do not issue a fractional cycle implicitly when a plan changes mid-period.
+    // Any agreed prorating belongs in a separate, explicit billing adjustment.
+    for (let cycle = 0; cycle <= 1200; cycle++) {
+      const period = monthlyBillingPeriod(plan, cycle);
+      if (period.closesOn > limit) break;
+      if (keys.has(period.key)) continue;
+      candidates.push(
+        issuedInvoice.parse({ ...period, studentId, versionId: plan.versionId, sessionIds: [] }),
+      );
+      keys.add(period.key);
+    }
+  }
+  return candidates;
+}

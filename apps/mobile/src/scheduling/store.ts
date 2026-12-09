@@ -238,6 +238,12 @@ export function createScheduleStore(name: string, reportIssue: (message: string)
         return details;
       });
     },
+    async listStudentAttendance(studentId: string) {
+      // v2 attendance stores the student in its snapshot. A future migration can index it.
+      return (await attendance.query().fetch())
+        .map((row) => row.read())
+        .filter((row) => row.studentId === studentId);
+    },
     async listAttendance(from: number, through: number) {
       const rows = await attendance
         .query(Q.where('starts_at', Q.between(from, through)), Q.sortBy('starts_at', Q.desc))

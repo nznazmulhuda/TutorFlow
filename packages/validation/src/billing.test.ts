@@ -3,6 +3,7 @@ import {
   billingPlan,
   classBillingPeriods,
   invoiceBalance,
+  invoicesThrough,
   monthlyBillingPeriod,
 } from './billing.ts';
 
@@ -58,4 +59,41 @@ test('discounts, partial payments and advance balances use exact minor units', (
   });
   expect(invoiceBalance(100_000, [], [100_001]).advanceMinor).toBe(1);
   expect(() => invoiceBalance(100_000, [], [Number.MAX_SAFE_INTEGER, 1])).toThrow(RangeError);
+});
+
+test('catch-up never reissues an invoiced class after an earlier class is backfilled', () => {
+  const plan = billingPlan.parse({ ...base, kind: 'class-based', classesPerCycle: 2 });
+  const first = { id: 'first', on: '2028-02-02' };
+  const second = { id: 'second', on: '2028-02-03' };
+  const through = '2028-02-20';
+  const original = invoicesThrough('student', [plan], [], [first, second], through);
+  expect(original).toHaveLength(1);
+  expect(invoicesThrough('student', [plan], original, [first, second], through)).toEqual([]);
+  const early = { id: 'early', on: '2028-02-01' };
+  const late = { id: 'late', on: '2028-02-05' };
+  expect(invoicesThrough('student', [plan], original, [early, first, second], through)).toEqual([]);
+  expect(
+    invoicesThrough('student', [plan], original, [early, first, second, late], through).map(
+      (row) => row.sessionIds,
+    ),
+  ).toEqual([['early', 'late']]);
+});
+
+test('does not silently prorate an incomplete cycle when billing switches mid-month', () => {
+  const first = billingPlan.parse({ ...base, startsOn: '2028-02-01', kind: 'calendar-month' });
+  const next = billingPlan.parse({
+    ...base,
+    versionId: 'next',
+    startsOn: '2028-03-15',
+    kind: 'joining-month',
+  });
+  expect(
+    invoicesThrough('student', [next, first], [], [], '2028-04-14').map(({ opensOn, closesOn }) => [
+      opensOn,
+      closesOn,
+    ]),
+  ).toEqual([
+    ['2028-02-01', '2028-02-29'],
+    ['2028-03-15', '2028-04-14'],
+  ]);
 });
