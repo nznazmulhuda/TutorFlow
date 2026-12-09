@@ -155,6 +155,12 @@ export function createScheduleStore(name: string, reportIssue: (message: string)
 
   return {
     listReplacements: readReplacements,
+    onReminderInputsChanged(listener: () => void) {
+      return db.experimentalSubscribe(
+        [ScheduleRecord.table, ReplacementRecord.table, AttendanceRecord.table],
+        listener,
+      );
+    },
     async move(scheduleId: string, date: string, input: ReplacementInput) {
       const parsed = replacementInput.parse(input);
       return db.write(async () => {

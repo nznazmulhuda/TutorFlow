@@ -345,6 +345,16 @@ function createStudentStore(name: string) {
         await homework().advance(studentId, id, expected);
       });
     },
+    onReminderInputsChanged(listener: () => void) {
+      const clearStudent = db.experimentalSubscribe(['students'], listener);
+      const clearSchedule = schedules().onReminderInputsChanged(listener);
+      const clearBilling = billing().onReminderInputsChanged(listener);
+      return () => {
+        clearStudent();
+        clearSchedule();
+        clearBilling();
+      };
+    },
     async readLocalReminders(now: number, timezone: string) {
       const today = createWallClock(timezone).dateAt(now);
       const noon = Date.parse(today + 'T12:00:00Z');

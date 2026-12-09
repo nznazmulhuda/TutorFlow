@@ -204,6 +204,9 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
   return {
     listPlans: studentPlans,
     issuedBalances,
+    onReminderInputsChanged(listener: () => void) {
+      return db.experimentalSubscribe([InvoiceRecord.table, LedgerRecord.table], listener);
+    },
     async readMonthlyFinancialReport(month: string) {
       return db.read(async () => {
         const [entries, costs] = await Promise.all([

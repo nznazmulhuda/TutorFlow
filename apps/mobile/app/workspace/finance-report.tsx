@@ -7,7 +7,7 @@ import {
 } from '@tutorflow/validation';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { printFinanceReport } from '../../src/billing/finance-print';
 import { downloadLocalFile } from '../../src/billing/receipt';
 import { openStudentStore } from '../../src/students/store';
@@ -150,15 +150,17 @@ export default function FinanceReportScreen() {
             onPress={() => {
               try {
                 setError('');
-                printFinanceReport(result);
+                void printFinanceReport(result).catch(() => setError('Could not export this PDF.'));
               } catch {
-                setError('Could not open the browser print dialog.');
+                setError('Could not export this PDF.');
               }
             }}
             className="min-h-12 self-start justify-center rounded-xl border px-3"
             style={card}
           >
-            <Text style={{ color: palette.accent }}>Print / Save as PDF</Text>
+            <Text style={{ color: palette.accent }}>
+              {Platform.OS === 'web' ? 'Print / Save as PDF' : 'Export report (PDF)'}
+            </Text>
           </Pressable>
           <View className="flex-row flex-wrap gap-3">
             {totals.map(([label, amount]) => (
