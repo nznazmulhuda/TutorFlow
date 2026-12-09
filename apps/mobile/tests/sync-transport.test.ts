@@ -1,4 +1,9 @@
-import { createSyncTransport, retryDelay, SyncRequestError } from '../src/sync/transport';
+import {
+  atomicPushBody,
+  createSyncTransport,
+  retryDelay,
+  SyncRequestError,
+} from '../src/sync/transport';
 
 const changes = {
   students: { created: [], updated: [], deleted: [] },
@@ -50,4 +55,12 @@ test('aborts a native-compatible sync before requesting a token', async () => {
   ).rejects.toMatchObject({ name: 'AbortError' });
   expect(token).not.toHaveBeenCalled();
   expect(request).not.toHaveBeenCalled();
+});
+
+test('aggregate upload preflight measures serialized UTF-8 rather than string length', () => {
+  const allowed = { notes: 'বাংলা 📚' };
+  expect(atomicPushBody(allowed)).toBe(JSON.stringify(allowed));
+  const overByteLimit = { notes: '📚'.repeat(1048576) };
+  expect(JSON.stringify(overByteLimit).length).toBeLessThan(4 * 1024 * 1024);
+  expect(() => atomicPushBody(overByteLimit)).toThrow('Sync batch exceeds the byte limit');
 });

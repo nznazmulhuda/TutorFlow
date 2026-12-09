@@ -104,3 +104,88 @@
 - Android confirms successful attendance, schedule changes and recorded payments with system haptics. Haptics are best-effort and never determine whether a save succeeded. The current Cloud EAS CLI has no logged-in account; no EAS build or APK was produced by the Cloud session. The PC-side build's final result cannot be checked while the PC is off.
 
 - A local Android preview preflight now checks client-only config, explicit HTTPS dev origin and the unauthenticated TutorFlow health endpoint, with a separate USB-only validation mode. Five synthetic tests cover blocked origins, credentials, accidental sync and health checks. No real API credentials were entered. Cloud EAS is signed out, the configured dev API remains PC-local, and the phone APK cannot yet be delivered.
+
+- APK compilation was stopped at the user's request. Cloud sync work comes next; do not start an APK build again until requested.
+- Added an additive PostgreSQL migration and opt-in authenticated WatermelonDB endpoints for homework, syllabus and exams. The backend uses the existing transactional per-tutor revision clock, checks the student belongs to the same tutor, validates each domain payload, preserves tombstones, and permits only supported status/marks changes. Synthetic PostgreSQL/Fastify tests cover retry, tenant isolation, rollback and stale changes. This is backend readiness only: the Android client is not wired to these endpoints yet, the Neon migration has not been applied, and scheduling and finance sync remain out of scope for this slice.
+
+- The academic API is now wired into the opt-in client. Homework, syllabus and exams are saved before networking, then sent after their student parent is synced. An actual two-client WatermelonDB / isolated PostgreSQL fixture verified offline creation, interrupted response recovery, no duplicate inserts and tenant isolation across all three collections. Flags remain off, no Neon writes were made and no APK build was started.
+
+### Weekly scheduling cloud foundation (local dev)
+
+- Added recurring weekly rule conflict detection and tenant-safe storage (migration 0003).
+- Isolated tests cover retries, revision checkpoints, midnight travel buffers,
+  date boundaries, concurrent proposals, student tenant isolation and atomic rollback.
+- Makeups, attendance, mobile transport and live Neon validation remain open.
+  APK work remains paused.
+
+### Attendance and makeup cloud storage (local dev)
+
+- Weekly schedules, makeup and finalized attendance now share a single server transaction and checkpoint.
+- Verified atomic rollback and cross-account separation, plus moved-class timing and duplicate/finalized conflicts.
+- HTTP transport, mobile reconnect and live Neon validation remain open. APK stays paused.
+
+### Schedule sync transport and reconnect (local dev)
+
+- Opt-in Fastify endpoint and Android foreground/reconnect wiring for weekly rules, makeup and attendance.
+- Isolated two-client round trip passed for offline writes, lost server acknowledgment, retry and tutor isolation.
+- Device SQLite/restart, real Neon, large offline backlog handling, conflict resolution and finance remain open.
+
+### Billing plan and invoice sync foundation (local dev)
+
+- Added append-only plans, pauses and deterministic invoices with isolated PostgreSQL tests.
+- Server computes invoice amounts and class eligibility from stored inputs rather than trusting the client.
+- Payment ledger, expenses and Android billing transport remain open.
+
+### Payment ledger sync foundation (local dev)
+
+- Payment records, allocations, adjustments and reversals use the same append-only billing checkpoint.
+- Tests cover atomic rollback, retry after a successful transaction, tenant isolation and two devices competing for the same invoice balance.
+- Expense sync, Android billing transport and live verification remain open.
+
+### Expense and correction sync foundation (local dev)
+
+- Expenses do not need a student; corrections append a reversal and replacement atomically in the billing checkpoint.
+- Covered interrupted or incomplete correction, duplicate reversal, tenant isolation, retry and future date rejection.
+- Authenticated HTTP, Android replay and live verification remain open.
+
+### Billing transport and reconnect (local dev)
+
+- Opt-in API and Android replay now cover plans, pauses, invoices, ledger and expenses in one checkpoint.
+- Synthetic reconnect passes even after losing the response, including same-day dependent ledger rows and an expense correction.
+- Large queue/conflict recovery and native-device/live Neon verification remain open. APK remains paused.
+
+### Audited local conflict protection (local dev)
+
+- Scheduling and billing preflight conflicting cloud rows before changing local data.
+- A simulated second device with different attendance keeps its pending local result and does not insert a duplicate.
+- Remaining rollout work includes explicit reconciliation, large offline queues, broader spec coverage and native/live validation.
+
+### Academic backlog reconnect (local dev)
+
+- Academic queues honor both count and UTF-8 byte caps and replay independent records sequentially.
+- A two-client synthetic test lost the second response and recovered all 261 queued records exactly once.
+- Large scheduling/financial aggregates, explicit conflict resolution, and native/live QA remain open.
+
+### Sign-out and offline records (local dev)
+
+- Sign-out checks pending changes across Students/Guardians, Schedule, Billing, Homework, Syllabus and Exams.
+- An unreadable store or timeout gives an explicit unknown status, not a false success.
+- Users can stay signed in or sign out without clearing local records. Reopening the signed-out workspace requires online sign-in to the same account.
+
+### Bounded large scheduling and billing batches (local dev)
+
+- Added shared 750-row and 4 MiB atomic request limits; the app keeps local changes on oversized requests.
+- Isolated fixtures accept more than 250 records and reject a late invalid expense without partial commit.
+- Hosted timeout tuning, above-limit staged replay and real-phone verification remain open.
+
+### Manual workspace sync (local dev)
+
+- More now has Sync now for all enabled domains, showing the result per domain and whether changes remain local.
+- Tests cover ordering, dependent and independent failures, and aborting when the user session changes.
+- Cloud flags remain off by default; hosted and physical Android testing are still pending.
+
+### File-backed reopen and staging acceptance (local dev)
+
+- Synthetic homework and expense writes survive a disk-backed local reopen while offline.
+- After losing a billing acknowledgement, both client and PostgreSQL fixture reopen and replay without duplicate rows.
+- APK remains paused. The native SQLite, verified Firebase and hosted Neon release tests are still unrun.

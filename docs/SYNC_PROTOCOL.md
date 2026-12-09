@@ -85,3 +85,163 @@ The successful local proof used two WatermelonDB clients and a Fastify test harn
 - Identical retried pushes are recognized by transactional receipts; unchanged rows after a re-pull do not advance the cursor. WatermelonDB reconciles its local field changes when pulling again after a rejected or interrupted push. Receipt retention, larger batches, and concurrent multi-connection verification remain open before production.
 - Fastify integration tests exercise the migrated embedded PostgreSQL schema and verify tenant isolation, rollback and tombstones. A separate test drives two actual WatermelonDB clients through those endpoints, including recovery from a lost acknowledgement after commit.
 - The browser transport, single-run queue, retry backoff, and Students status are implemented and browser-tested with synthetic responses. The Neon WebSocket transaction adapter and the browser transport are both opt-in; the actual environment flags remain unchanged. Return-to-foreground and reconnect trigger sync once Students is mounted. OS background sync and an authenticated production run remain unverified.
+
+## Academic databases
+
+Homework, syllabus and exams each keep their own version-1 WatermelonDB database and checkpoint. The opt-in Android/Expo client synchronizes the student parent before requesting the typed academic collections. It queues attempts from foreground, reconnection and successful local edits, and an interrupted request leaves Watermelon's local pending changes intact.
+
+The new API routes are `/api/v1/sync/academic/:collection/pull` and `/api/v1/sync/academic/:collection/push`. They share the database's transactionally locked tutor clock, strictly validate academic snapshots, scope records by verified Firebase tutor and student, and retain deletion tombstones. Homework status cannot regress, and an existing row cannot be reassigned to a different student. Only options already editable in the app can change.
+
+Rollout is off by default. Both sides require their existing student sync opt-in and a separate academic switch; the server also needs the additive migration 0002. Do not apply migrations or enable sync on a real environment without scope and a verified test target. The two-client synthetic round trip passed for all three collections, including a lost response after commit, no duplicated record, and a second tutor seeing no records. Actual phone persistence, real Neon reconnect, scheduling and finance sync remain unverified or unimplemented.
+
+### Scheduling aggregate: backend storage
+
+Migration 0003 adds tutor-scoped weekly rules referencing an existing synced
+student. The repository uses the shared revision lock and receipts; retrying
+the same rule cannot create duplicate rows. It rejects overlapping recurring
+classes, including travel buffers that cross midnight, within the actual
+effective date ranges. This slice accepts Asia/Dhaka rules from 2010 onward.
+Rules are append-only here: edits and deletion are blocked so historical
+occurrence IDs cannot be rewritten.
+
+Migration 0004 adds tenant-scoped makeup/reschedule records and finalized
+attendance. The three collections share one transaction and one checkpoint.
+Original dates identify the occurrence, even when the class moves; the server
+checks submitted starts and ends against the weekly rule and stored replacement,
+then refuses a second result or a move after finalization. A changed weekly
+rule or replacement may not collide with an active makeup, including travel
+buffers. Attendance outcomes and saved notes are immutable.
+
+This depends on the existing local app recording the time of finalization;
+replacement records do not expose their creation time and may sync after
+the class date.
+
+The opt-in v3 HTTP endpoint is `/api/v1/sync/scheduling/{pull,push}`.
+Both base and scheduling-specific flags must be on at each side. The Android
+foreground session syncs students first; all three scheduling collections
+use the same Watermelon checkpoint. Schema migration requests are not accepted
+by this endpoint, independently of existing local SQLite schema migrations.
+The server caps incoming pushes at 750 total rows and 4 MiB.
+Rollout is off by default. A rejected cross-device conflict does not overwrite
+a finalized result on the server; the app still needs a way to resolve a
+conflicting local pending record or a batch over the limit before enabling
+this by default.
+
+Migrations 0003 and 0004 and the interrupted push/reconnect round trip were
+tested in isolated PostgreSQL and Watermelon fixtures, not on a real phone
+or hosted Neon.
+
+### Billing sync: plan, pause and invoice storage
+
+Migration 0005 adds append-only tenant-scoped plan versions, tuition pauses
+and issued invoices. Stable business keys prevent duplicate versions and
+periods across devices. A submitted invoice must exactly match a server-derived
+period, integer amount and eligible finalized attendance. Makeups keep their
+original class identity, and only completed classes qualify. An existing
+invoice cannot be retroactively changed by a new plan or pause.
+
+This is repository-only. Payments, allocations, corrections and expenses
+are not enabled for cloud sync until their commands and dependencies can
+be replayed safely in the same billing checkpoint. Migration 0005 has not
+been applied to live Neon.
+
+### Billing sync: payment ledger
+
+Migration 0006 adds payments, advance allocations, reversals and adjustments
+to the same billing transaction. The aggregate validates every new command
+against tenant-owned invoices and the running balance, using integer minor
+units. Ledger rows are applied in submitted append order, so a payment can
+be referenced later in the same push. A stable per-revision position preserves
+that order in pulls. A receipt retry does not reapply a command; matching
+record IDs with different content or repeated reversals are rejected. One
+tutor's concurrent writes serialize against their current invoice balances.
+
+No payment is executed by this code; it synchronizes records of payments.
+Expense corrections, billing transport, and device/cloud verification remain
+pending. This migration has only been applied to isolated PostgreSQL fixtures.
+
+### Billing sync: tutor expenses and corrections
+
+Migration 0007 adds an expense stream that belongs to the tutor rather than
+a student. It shares the billing transaction and checkpoint. A correction's
+reserved `_undo` and `_new` records must arrive together, validate against
+the original expense, and commit as a pair. No other tutor can reverse that
+expense, and two devices cannot reverse the same expense twice. Exact retry
+does not create a new revision; changed history and future events are rejected.
+
+The v4 billing transport uses `/api/v1/sync/billing/{pull,push}` and
+requires base, scheduling and billing flags on both sides. All rollout flags
+default to off. Android replays students then scheduling before billing, so
+class invoices can be derived from the same finalized attendance. A ledger
+payment and its dependent allocations are replayed before a reversal even if
+the adapter returns them out of order; other independent commands retain the
+order supplied by the adapter. Large queues and complex concurrent ledger
+conflicts need further testing and recovery tooling before default enablement.
+
+Isolated Fastify, PostgreSQL and two Watermelon clients passed all five
+billing streams, a lost-response retry and account isolation. Native SQLite
+restart and live Neon have not been validated.
+
+### Local conflict preflight
+
+Scheduling and billing compare downloaded immutable records against local
+record IDs and domain keys before applying the pull. The comparison and
+apply are serialized against local writes, without blocking edits during
+network requests. Exact copies from a lost acknowledgement are permitted.
+A different finalized attendance, replacement, bill or reversal is not
+silently overwritten or duplicated. The workspace shows that cloud sync is
+paused and local data is still saved. Manual and reconnect retry do not
+discard local data; choosing how to reconcile a genuine conflict requires
+a separate resolution flow.
+
+### Larger academic backlogs
+
+The client validates the full academic queue before sending it, then caps
+each sequential request by 250 total rows and the API's 64 KiB UTF-8 body
+limit. Academic records in a stream are independent. The local checkpoint
+and pending flags follow the Watermelon contract; the queue clears only
+after all push requests succeed. Earlier chunks can already be committed
+when a later response is lost, so a retry uses normal pull and server
+idempotency. Pull accepts all validated records rather than reusing the
+push row cap. A 261-record fixture tests a lost second acknowledgement and a
+complete peer pull. Scheduling and billing still use atomic aggregate
+pushes and must not be split at arbitrary row boundaries.
+
+### Sign-out safety
+
+The workspace reads Watermelon's pending-change flags for the six local
+databases, including tombstones. The read does not sync or mutate records;
+timeouts and storage errors are shown as an unknown status. Signing out
+clears the session, account reminder registrations and cached access profile,
+but does not reset the databases. Use the same account with connectivity to
+re-enter the workspace. This does not make device erasure or app uninstall a
+safe backup strategy.
+
+The implemented scope covers the six local databases above. The original
+spec separately names devices, subjects/groups and push tokens, which have
+not been established as independently synced collections in this build.
+Device reminder preferences are not part of the data sync. Broader queue,
+manual conflict reconciliation, profile lifecycle and real Android/hosted
+Neon QA are distinct deployment gates.
+
+### Bounded scheduling and billing aggregates
+
+Scheduling and billing push up to 750 total changes and 4 MiB of serialized
+UTF-8 data as a single PostgreSQL transaction, preserving same-class
+dependencies and both records of an expense correction. The Android
+transport checks both bounds before upload; an oversized batch does not
+discard local data and shows a paused status. A hosted proxy and transaction
+timeout can impose stricter practical limits; the maximum has not been
+characterized on live Neon or Android. Beyond the cap, automatic resume
+needs a staged transaction rather than slicing dependent mutations.
+
+### Manual sync and status
+
+More → Cloud sync → Sync now runs only the enabled domains. Students and
+guardians run first; scheduling then billing follow their dependencies.
+Each academic stream can continue independently if scheduling fails. Store
+guards join an already-running sync per database. Losing the workspace
+session aborts the manual operation before subsequent domains. Individual
+results distinguish a conflict, an oversized batch, authentication,
+unavailable backend and a blocked dependency without exposing record details.
+Disabled or offline builds do not start a manual cloud request.

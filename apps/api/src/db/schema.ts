@@ -7,6 +7,8 @@ import {
   date,
   foreignKey,
   index,
+  integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -140,4 +142,129 @@ export const syncReceipts = pgTable(
     hash: text('hash').notNull(),
   },
   (row) => [primaryKey({ columns: [row.tutorId, row.hash] })],
+);
+
+export const academicSyncEntries = pgTable(
+  'academic_sync_entries',
+  {
+    tutorId: tutorId(),
+    collection: text('collection').notNull(),
+    id: text('id').notNull(),
+    studentId: text('student_id').notNull(),
+    snapshot: jsonb('snapshot').notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.collection, row.id] }),
+    foreignKey({
+      name: 'academic_sync_entries_student_tenant_fk',
+      columns: [row.tutorId, row.studentId],
+      foreignColumns: [students.tutorId, students.id],
+    }).onDelete('restrict'),
+    index('academic_sync_entries_by_student').on(row.tutorId, row.studentId, row.collection),
+    check(
+      'academic_sync_entries_collection',
+      sql`${row.collection} in ('local_homework', 'local_syllabus', 'local_exams')`,
+    ),
+  ],
+);
+
+export const weeklyScheduleSyncEntries = pgTable(
+  'weekly_schedule_sync_entries',
+  {
+    tutorId: tutorId(),
+    id: text('id').notNull(),
+    studentId: text('student_id').notNull(),
+    timezone: text('timezone').notNull(),
+    rule: jsonb('rule').notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.id] }),
+    foreignKey({
+      name: 'weekly_schedule_sync_student_tenant_fk',
+      columns: [row.tutorId, row.studentId],
+      foreignColumns: [students.tutorId, students.id],
+    }).onDelete('restrict'),
+    index('weekly_schedule_sync_by_student').on(row.tutorId, row.studentId),
+    check('weekly_schedule_sync_dhaka_only', sql`${row.timezone} = 'Asia/Dhaka'`),
+  ],
+);
+
+export const scheduleOccurrenceSyncEntries = pgTable(
+  'schedule_occurrence_sync_entries',
+  {
+    tutorId: tutorId(),
+    collection: text('collection').notNull(),
+    id: text('id').notNull(),
+    scheduleId: text('schedule_id').notNull(),
+    occurrenceKey: text('occurrence_key').notNull(),
+    wire: jsonb('wire').notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.collection, row.id] }),
+    foreignKey({
+      name: 'schedule_occurrence_sync_schedule_tenant_fk',
+      columns: [row.tutorId, row.scheduleId],
+      foreignColumns: [weeklyScheduleSyncEntries.tutorId, weeklyScheduleSyncEntries.id],
+    }).onDelete('restrict'),
+    uniqueIndex('schedule_occurrence_sync_unique_origin').on(
+      row.tutorId,
+      row.collection,
+      row.occurrenceKey,
+    ),
+    check(
+      'schedule_occurrence_sync_collection',
+      sql`${row.collection} in ('class_replacements', 'class_attendance')`,
+    ),
+  ],
+);
+
+export const billingSyncEntries = pgTable(
+  'billing_sync_entries',
+  {
+    tutorId: tutorId(),
+    collection: text('collection').notNull(),
+    id: text('id').notNull(),
+    studentId: text('student_id').notNull(),
+    businessKey: text('business_key').notNull(),
+    position: integer('position').notNull().default(0),
+    snapshot: jsonb('snapshot').notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.collection, row.id] }),
+    foreignKey({
+      name: 'billing_sync_student_tenant_fk',
+      columns: [row.tutorId, row.studentId],
+      foreignColumns: [students.tutorId, students.id],
+    }).onDelete('restrict'),
+    uniqueIndex('billing_sync_unique_business_key').on(
+      row.tutorId,
+      row.collection,
+      row.studentId,
+      row.businessKey,
+    ),
+    check(
+      'billing_sync_collection',
+      sql`${row.collection} in ('local_billing_plans', 'local_billing_invoices', 'local_billing_pauses', 'local_payment_ledger')`,
+    ),
+  ],
+);
+
+export const billingExpenseSyncEntries = pgTable(
+  'billing_expense_sync_entries',
+  {
+    tutorId: tutorId(),
+    id: text('id').notNull(),
+    position: integer('position').notNull(),
+    reversalOf: text('reversal_of'),
+    snapshot: jsonb('snapshot').notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.id] }),
+    foreignKey({
+      name: 'billing_expense_reversal_tenant_fk',
+      columns: [row.tutorId, row.reversalOf],
+      foreignColumns: [row.tutorId, row.id],
+    }).onDelete('restrict'),
+    uniqueIndex('billing_expense_reversed_once').on(row.tutorId, row.reversalOf),
+  ],
 );

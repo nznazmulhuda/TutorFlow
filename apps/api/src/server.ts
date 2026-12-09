@@ -1,6 +1,9 @@
 import { createServer } from './app.ts';
 import { firebaseTokenVerifier, openCloudDatabase, openCloudSync } from './cloud.ts';
 
+import { createAcademicSyncRepository } from './sync/academic-repository.ts';
+import { createWeeklyScheduleSyncRepository } from './sync/weekly-schedule-repository.ts';
+import { createBillingSyncRepository } from './sync/billing-repository.ts';
 import { createSyncRepository } from './sync/repository.ts';
 import { tutorProfileRepository } from './db/profile.ts';
 
@@ -15,9 +18,25 @@ const sync =
     : undefined;
 const server = createServer({
   sync: sync ? createSyncRepository(sync) : undefined,
+  academicSync:
+    sync && process.env.TUTORFLOW_ENABLE_ACADEMIC_SYNC === '1'
+      ? createAcademicSyncRepository(sync)
+      : undefined,
+  schedulingSync:
+    sync && process.env.TUTORFLOW_ENABLE_SCHEDULING_SYNC === '1'
+      ? createWeeklyScheduleSyncRepository(sync)
+      : undefined,
+  billingSync:
+    sync &&
+    process.env.TUTORFLOW_ENABLE_SCHEDULING_SYNC === '1' &&
+    process.env.TUTORFLOW_ENABLE_BILLING_SYNC === '1'
+      ? createBillingSyncRepository(sync)
+      : undefined,
   browserOrigin: process.env.BROWSER_ORIGIN,
   profiles: db ? tutorProfileRepository((query) => db.execute(query)) : undefined,
-  verifyIdToken: projectId ? firebaseTokenVerifier(projectId) : undefined,
+  verifyIdToken: projectId
+    ? firebaseTokenVerifier(projectId, process.env.FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON)
+    : undefined,
 });
 
 if (sync) server.addHook('onClose', () => sync.close());

@@ -1,6 +1,9 @@
 import { Link } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { openStudentStore } from '../../src/students/store';
+import type { PendingChanges } from '../../src/sync/pending-changes';
+import { WorkspaceSyncSettings } from '../../src/sync/workspace-sync-settings';
 import { BackgroundSyncSettings } from '../../src/sync/background-settings';
 import { DeviceLockSettings } from '../../src/device/workspace-lock';
 import { ReminderSettings } from '../../src/reminders/settings';
@@ -9,11 +12,35 @@ import { appearanceChoices, useAppearance } from '../../src/workspace/appearance
 import { WorkspacePage } from '../../src/workspace/page';
 
 export default function WorkspaceMore() {
-  const { profile, signOut } = useWorkspace();
+  const { profile, signOut, tutorId } = useWorkspace();
   const { appearance, choose, palette } = useAppearance();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState<PendingChanges | 'checking'>();
+  const checkGeneration = useRef(0);
+  function cancelSignOut() {
+    checkGeneration.current += 1;
+    setConfirmSignOut(undefined);
+  }
+  async function prepareSignOut() {
+    const generation = ++checkGeneration.current;
+    setConfirmSignOut('checking');
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let status: PendingChanges = 'unknown';
+    try {
+      status = await Promise.race([
+        openStudentStore(tutorId).then((store) => store.pendingSyncStatus()),
+        new Promise<'unknown'>((resolve) => {
+          timeout = setTimeout(() => resolve('unknown'), 3500);
+        }),
+      ]);
+    } catch {
+      /* Avoid reporting a false clean state on storage errors. */
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+    if (checkGeneration.current === generation) setConfirmSignOut(status);
+  }
   async function run(work: () => Promise<void>, failure: string) {
     if (busy) return;
     setBusy(true);
@@ -31,6 +58,7 @@ export default function WorkspaceMore() {
     <WorkspacePage title="More">
       <DeviceLockSettings />
       <ReminderSettings />
+      <WorkspaceSyncSettings />
       <BackgroundSyncSettings />
       <Link href="/workspace/finance-report" asChild>
         <Pressable accessibilityRole="link" className="min-h-12 justify-center self-start">
@@ -142,13 +170,23 @@ export default function WorkspaceMore() {
           >
             Sign out?
           </Text>
-          <Text style={{ color: palette.secondary }}>
-            Unsynced student and guardian records stay in this browser. Sign back in with the same
-            account to access them.
+          <Text accessibilityLiveRegion="polite" style={{ color: palette.secondary }}>
+            {confirmSignOut === 'checking'
+              ? 'Checking for changes saved only on this device…'
+              : confirmSignOut === 'pending'
+                ? 'Some changes have not reached the cloud. They will stay on this device.'
+                : confirmSignOut === 'unknown'
+                  ? 'TutorFlow could not confirm that all changes synced. Local records will stay on this device.'
+                  : 'No pending sync changes were found. Local records will stay on this device.'}
           </Text>
+          {confirmSignOut !== 'checking' && (
+            <Text style={{ color: palette.secondary }}>
+              Sign back in with the same account while online to access this workspace again.
+            </Text>
+          )}
           <Pressable
             accessibilityRole="button"
-            disabled={busy}
+            disabled={busy || confirmSignOut === 'checking'}
             onPress={() => void run(signOut, 'Could not sign out. Please try again.')}
             className="min-h-12 self-start justify-center"
           >
@@ -159,7 +197,7 @@ export default function WorkspaceMore() {
           <Pressable
             accessibilityRole="button"
             disabled={busy}
-            onPress={() => setConfirmSignOut(false)}
+            onPress={cancelSignOut}
             className="min-h-12 self-start justify-center"
           >
             <Text style={{ color: palette.text }}>Stay signed in</Text>
@@ -169,7 +207,7 @@ export default function WorkspaceMore() {
         <Pressable
           accessibilityRole="button"
           disabled={busy}
-          onPress={() => setConfirmSignOut(true)}
+          onPress={() => void prepareSignOut()}
           className="min-h-12 self-start justify-center"
         >
           <Text style={{ color: palette.accent }} className="text-base font-semibold">

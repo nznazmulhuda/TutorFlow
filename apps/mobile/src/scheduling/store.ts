@@ -1,5 +1,8 @@
+import { hasUnsyncedChanges } from '@nozbe/watermelondb/sync';
 import { appSchema, Database, Model, Q, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
+import { auditedStoreSync } from '../sync/audited-store';
+import type { SyncTransport } from '../sync/transport';
 import { workspaceAdapter } from '../db/workspace-adapter';
 import {
   addCalendarDays,
@@ -153,7 +156,16 @@ export function createScheduleStore(name: string, reportIssue: (message: string)
     return (await replacements.query().fetch()).map((row) => row.read());
   }
 
+  const audited = auditedStoreSync(db);
   return {
+    hasPendingChanges() {
+      if (issue) throw new Error(issue);
+      return hasUnsyncedChanges({ database: db });
+    },
+    synchronize(transport: SyncTransport) {
+      if (issue) throw new Error(issue);
+      return audited.synchronize(transport);
+    },
     listReplacements: readReplacements,
     onReminderInputsChanged(listener: () => void) {
       return db.experimentalSubscribe(
@@ -163,7 +175,7 @@ export function createScheduleStore(name: string, reportIssue: (message: string)
     },
     async move(scheduleId: string, date: string, input: ReplacementInput) {
       const parsed = replacementInput.parse(input);
-      return db.write(async () => {
+      return audited.write(async () => {
         if (issue) throw new Error(issue);
         const rule = (await records.find(scheduleId)).toSchedule();
         const original = weeklyOccurrences(rule, date, date, rule.timezone).occurrences[0];
@@ -262,7 +274,7 @@ export function createScheduleStore(name: string, reportIssue: (message: string)
       expectedStartsAt: number,
     ) {
       const outcome = attendanceInput.parse(values);
-      return db.write(async () => {
+      return audited.write(async () => {
         if (issue) throw new Error(issue);
         const rule = (await records.find(scheduleId)).toSchedule();
         if (rule.studentId !== studentId) throw new Error('Student does not match this class.');
@@ -307,7 +319,7 @@ export function createScheduleStore(name: string, reportIssue: (message: string)
     async create(values: WeeklySchedule, timezone: string) {
       const input = weeklyScheduleInput.parse(values);
       createWallClock(timezone);
-      const record = await db.write(async () => {
+      const record = await audited.write(async () => {
         if (issue) throw new Error(issue);
         const clock = createWallClock(timezone);
         for (const item of await readReplacements()) {

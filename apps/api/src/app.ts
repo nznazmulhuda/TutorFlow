@@ -3,8 +3,13 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { TutorProfileRepository } from './db/profile.ts';
 import { parseBrowserOrigin } from './routes/profile-cors.ts';
 import type { SyncRepository } from './sync/repository.ts';
+import { registerAcademicSync } from './routes/academic-sync.ts';
+import type { AcademicSyncRepository } from './sync/academic-repository.ts';
+import { registerSchedulingSync, type SchedulingRepository } from './routes/scheduling-sync.ts';
 import { registerSync } from './routes/sync.ts';
 import { registerTutorProfile } from './routes/tutor-profile.ts';
+
+import { registerBillingSync, type BillingRepository } from './routes/billing-sync.ts';
 
 export type VerifyIdToken = (token: string) => Promise<{ uid: string; emailVerified?: boolean }>;
 
@@ -27,11 +32,17 @@ export function createServer({
   profiles,
   browserOrigin,
   sync,
+  academicSync,
+  schedulingSync,
+  billingSync,
 }: {
   verifyIdToken?: VerifyIdToken;
   profiles?: TutorProfileRepository;
   browserOrigin?: string;
   sync?: SyncRepository;
+  academicSync?: AcademicSyncRepository;
+  schedulingSync?: SchedulingRepository;
+  billingSync?: BillingRepository;
 } = {}) {
   const server = Fastify({ logger: false, bodyLimit: 64 * 1024 });
 
@@ -72,6 +83,9 @@ export function createServer({
   const origin = parseBrowserOrigin(browserOrigin);
   registerTutorProfile(server, authenticate, profiles, origin);
   registerSync(server, authenticate, sync, origin);
+  registerAcademicSync(server, authenticate, academicSync, origin);
+  registerSchedulingSync(server, authenticate, schedulingSync, origin);
+  registerBillingSync(server, authenticate, billingSync, origin);
 
   return server;
 }

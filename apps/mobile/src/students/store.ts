@@ -1,3 +1,4 @@
+import type { AcademicCollection } from '@tutorflow/validation';
 import {
   addCalendarDays,
   createWallClock,
@@ -7,7 +8,8 @@ import {
 import { withWorkspaceLease } from '../db/workspace-lease';
 import { Database, Model, Q, appSchema, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
-import { synchronize } from '@nozbe/watermelondb/sync';
+import { hasUnsyncedChanges, synchronize } from '@nozbe/watermelondb/sync';
+import { readPendingChanges } from '../sync/pending-changes';
 import type { SyncTransport } from '../sync/transport';
 import { createScheduleStore } from '../scheduling/store';
 import { createExamStore } from '../academics/exam-store';
@@ -259,7 +261,34 @@ function createStudentStore(name: string) {
     return { link, guardian: await guardians.find(link.guardianId) };
   }
 
+  const academicChanges = new Set<() => void>();
+  function notifyAcademicChange() {
+    for (const callback of academicChanges) callback();
+  }
+
+  const scheduleChanges = new Set<() => void>();
+  function notifySchedulingChange() {
+    for (const callback of scheduleChanges) callback();
+  }
+
+  const billingChanges = new Set<() => void>();
+  function notifyBillingChange() {
+    for (const callback of billingChanges) callback();
+  }
+
   return {
+    async pendingSyncStatus() {
+      if (issue) return 'unknown' as const;
+      const status = await readPendingChanges([
+        () => hasUnsyncedChanges({ database: db }),
+        () => schedules().hasPendingChanges(),
+        () => billing().hasPendingChanges(),
+        () => homework().hasPendingChanges(),
+        () => syllabus().hasPendingChanges(),
+        () => exams().hasPendingChanges(),
+      ]);
+      return issue && status !== 'pending' ? ('unknown' as const) : status;
+    },
     synchronize(transport: SyncTransport) {
       ensureWritable();
       if (activeSync) return activeSync;
@@ -271,6 +300,66 @@ function createStudentStore(name: string) {
         activeSync = undefined;
       });
       return activeSync;
+    },
+    onSchedulingChange(callback: () => void) {
+      scheduleChanges.add(callback);
+      return () => {
+        scheduleChanges.delete(callback);
+      };
+    },
+    async synchronizeScheduling(parent: SyncTransport, child: SyncTransport) {
+      await this.synchronize(parent);
+      await this.synchronizeScheduleRecords(child);
+    },
+    synchronizeScheduleRecords(transport: SyncTransport) {
+      ensureWritable();
+      return schedules().synchronize(transport);
+    },
+    onBillingChange(callback: () => void) {
+      billingChanges.add(callback);
+      scheduleChanges.add(callback);
+      return () => {
+        billingChanges.delete(callback);
+        scheduleChanges.delete(callback);
+      };
+    },
+    async synchronizeBilling(
+      parent: SyncTransport,
+      scheduling: SyncTransport,
+      child: SyncTransport,
+    ) {
+      await this.synchronizeScheduling(parent, scheduling);
+      await this.synchronizeBillingRecords(child);
+    },
+    synchronizeBillingRecords(transport: SyncTransport) {
+      ensureWritable();
+      return billing().synchronize(transport);
+    },
+    synchronizeAcademicRecords(collection: AcademicCollection, transport: SyncTransport) {
+      ensureWritable();
+      switch (collection) {
+        case 'local_homework':
+          return homework().synchronize(transport);
+        case 'local_syllabus':
+          return syllabus().synchronize(transport);
+        case 'local_exams':
+          return exams().synchronize(transport);
+      }
+    },
+    onAcademicChange(callback: () => void) {
+      academicChanges.add(callback);
+      return () => {
+        academicChanges.delete(callback);
+      };
+    },
+    async synchronizeAcademic(
+      parent: SyncTransport,
+      transportFor: (scope: AcademicCollection) => SyncTransport,
+    ) {
+      // The server checks academic rows against their owning student's parent record.
+      await this.synchronize(parent);
+      for (const collection of ['local_homework', 'local_syllabus', 'local_exams'] as const)
+        await this.synchronizeAcademicRecords(collection, transportFor(collection));
     },
     onStorageIssue(listener: (message: string) => void) {
       listeners.add(listener);
@@ -297,26 +386,29 @@ function createStudentStore(name: string) {
       return exams().list(studentId);
     },
     async addExam(input: ExamInput) {
-      return db.write(async () => {
+      await db.write(async () => {
         await requireEditable(input.studentId);
         await exams().add(input);
       });
+      notifyAcademicChange();
     },
     async recordExamMarks(studentId: string, examId: string, result: ExamResult) {
-      return db.write(async () => {
+      await db.write(async () => {
         await requireEditable(studentId);
         await exams().recordMarks(studentId, examId, result);
       });
+      notifyAcademicChange();
     },
     async listSyllabus(studentId: string) {
       await records.find(studentId);
       return syllabus().list(studentId);
     },
     async addSyllabusTopic(input: SyllabusInput) {
-      return db.write(async () => {
+      await db.write(async () => {
         await requireEditable(input.studentId);
         await syllabus().add(input);
       });
+      notifyAcademicChange();
     },
     async updateSyllabusStatus(
       studentId: string,
@@ -324,26 +416,29 @@ function createStudentStore(name: string) {
       expected: SyllabusStatus,
       target: SyllabusStatus,
     ) {
-      return db.write(async () => {
+      await db.write(async () => {
         await requireEditable(studentId);
         await syllabus().updateStatus(studentId, id, expected, target);
       });
+      notifyAcademicChange();
     },
     async listHomework(studentId: string) {
       await records.find(studentId);
       return homework().list(studentId);
     },
     async addHomework(input: HomeworkInput) {
-      return db.write(async () => {
+      await db.write(async () => {
         await requireEditable(input.studentId);
         await homework().add(input);
       });
+      notifyAcademicChange();
     },
     async advanceHomework(studentId: string, id: string, expected: HomeworkStatus) {
-      return db.write(async () => {
+      await db.write(async () => {
         await requireEditable(studentId);
         await homework().advance(studentId, id, expected);
       });
+      notifyAcademicChange();
     },
     onReminderInputsChanged(listener: () => void) {
       const clearStudent = db.experimentalSubscribe(['students'], listener);
@@ -397,32 +492,40 @@ function createStudentStore(name: string) {
     },
     async correctExpense(input: ExpenseCorrection, today: string) {
       ensureWritable();
-      return billing().correctExpense(input, today);
+      const saved = await billing().correctExpense(input, today);
+      if (saved) notifyBillingChange();
+      return saved;
     },
     async appendExpense(input: ExpenseInput, today: string) {
       ensureWritable();
-      return billing().appendExpense(input, today);
+      const saved = await billing().appendExpense(input, today);
+      if (saved) notifyBillingChange();
+      return saved;
     },
     async readBillingStatement(studentId: string, today: string) {
       await records.find(studentId);
       return billing().readStatement(studentId, today);
     },
     async appendPayment(input: LedgerCommand) {
-      return db.write(async () => {
+      const result = await db.write(async () => {
         ensureWritable();
         // Historic payments can be recorded/reversed after the student is archived.
         await records.find(input.studentId);
         return billing().appendPayment(input);
       });
+      if (result) notifyBillingChange();
+      return result;
     },
     async listBillingPauses(studentId: string) {
       return billing().listPauses(studentId);
     },
     async addBillingPause(input: BillingPause) {
-      return db.write(async () => {
+      const result = await db.write(async () => {
         await requireEditable(input.studentId);
         return billing().addPause(input);
       });
+      if (result) notifyBillingChange();
+      return result;
     },
     async listBillingPlans(studentId: string) {
       return billing().listPlans(studentId);
@@ -431,13 +534,15 @@ function createStudentStore(name: string) {
       return billing().listInvoices(studentId);
     },
     async addBillingPlan(studentId: string, values: BillingPlan) {
-      return db.write(async () => {
+      const result = await db.write(async () => {
         await requireEditable(studentId);
         return billing().addPlan(studentId, values);
       });
+      if (result) notifyBillingChange();
+      return result;
     },
     async catchUpInvoices(studentId: string, today: string) {
-      return db.write(async () => {
+      const result = await db.write(async () => {
         await requireEditable(studentId);
         const classes = await schedules().listStudentAttendance(studentId);
         const eligible = classes
@@ -449,6 +554,8 @@ function createStudentStore(name: string) {
           }));
         return billing().catchUp(studentId, eligible, today);
       });
+      if (result.created) notifyBillingChange();
+      return result.invoices;
     },
     async listAttendance(from: number, through: number) {
       return schedules().listAttendance(from, through);
@@ -457,10 +564,12 @@ function createStudentStore(name: string) {
       return schedules().listReplacements();
     },
     async moveSchedule(scheduleId: string, date: string, input: ReplacementInput) {
-      return db.write(async () => {
+      const result = await db.write(async () => {
         ensureWritable();
         return schedules().move(scheduleId, date, input);
       });
+      notifySchedulingChange();
+      return result;
     },
     async recordAttendance(
       scheduleId: string,
@@ -468,7 +577,7 @@ function createStudentStore(name: string) {
       values: AttendanceInput,
       expectedStartsAt: number,
     ) {
-      return db.write(async () => {
+      const result = await db.write(async () => {
         ensureWritable();
         const rules = await schedules().list();
         const rule = rules.find((item) => item.id === scheduleId);
@@ -483,16 +592,20 @@ function createStudentStore(name: string) {
           expectedStartsAt,
         );
       });
+      notifySchedulingChange();
+      return result;
     },
     async listSchedules(studentId?: string) {
       return schedules().list(studentId);
     },
     async createSchedule(values: WeeklySchedule, timezone: string) {
       // Serializes schedule creation against archiving the same student.
-      return db.write(async () => {
+      const result = await db.write(async () => {
         await requireEditable(values.studentId);
         return schedules().create(values, timezone);
       });
+      notifySchedulingChange();
+      return result;
     },
     async list() {
       const found = await records.query(Q.sortBy('full_name', Q.asc)).fetch();

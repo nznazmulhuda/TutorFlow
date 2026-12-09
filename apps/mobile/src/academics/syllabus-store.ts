@@ -1,3 +1,5 @@
+import { hasUnsyncedChanges } from '@nozbe/watermelondb/sync';
+import { localAcademicSync } from '../sync/academic-store';
 import { appSchema, Database, Model, Q, tableSchema } from '@nozbe/watermelondb';
 import { workspaceAdapter } from '../db/workspace-adapter';
 import {
@@ -29,7 +31,7 @@ class SyllabusRecord extends Model {
 }
 
 export function createSyllabusStore(name: string, fail: (message: string) => void) {
-  // Dedicated local database, covered by the parent tutor lease but not API sync.
+  // A dedicated tutor database with its own Watermelon synchronization checkpoint.
   const db = new Database({
     adapter: workspaceAdapter({
       dbName: name + '-syllabus',
@@ -45,6 +47,8 @@ export function createSyllabusStore(name: string, fail: (message: string) => voi
   });
   const records = db.get<SyllabusRecord>(table.name);
   return {
+    synchronize: localAcademicSync(db),
+    hasPendingChanges: () => hasUnsyncedChanges({ database: db }),
     async list(studentId: string) {
       const rows = await records.query(Q.where('student_id', studentId)).fetch();
       return rows
