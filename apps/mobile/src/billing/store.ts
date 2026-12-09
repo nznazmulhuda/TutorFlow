@@ -3,6 +3,7 @@ import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrat
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
 import {
   billingPlan,
+  monthlyFinancialReport,
   billingPause,
   nextBillingPause,
   type BillingPause,
@@ -177,6 +178,19 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
   }
   return {
     listPlans: studentPlans,
+    async readMonthlyFinancialReport(month: string) {
+      return db.read(async () => {
+        const [entries, costs] = await Promise.all([
+          ledger.query().fetch(),
+          expenses.query().fetch(),
+        ]);
+        return monthlyFinancialReport(
+          month,
+          entries.map((row) => row.read()),
+          costs.map((row) => row.read()),
+        );
+      });
+    },
     async dashboardBalances(today: string) {
       return db.read(async () => {
         const [issued, entries] = await Promise.all([

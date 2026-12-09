@@ -340,6 +340,9 @@ function createStudentStore(name: string) {
         await homework().advance(studentId, id, expected);
       });
     },
+    async readMonthlyFinancialReport(month: string) {
+      return billing().readMonthlyFinancialReport(month);
+    },
     async dashboardBalances(today: string) {
       return billing().dashboardBalances(today);
     },

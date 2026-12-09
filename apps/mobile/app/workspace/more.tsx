@@ -26,6 +26,13 @@ export default function WorkspaceMore() {
 
   return (
     <WorkspacePage title="More">
+      <Link href="/workspace/finance-report" asChild>
+        <Pressable accessibilityRole="link" className="min-h-12 justify-center self-start">
+          <Text className="text-base font-semibold" style={{ color: palette.accent }}>
+            Monthly finances
+          </Text>
+        </Pressable>
+      </Link>
       <Link href="/workspace/progress" asChild>
         <Pressable accessibilityRole="link" className="min-h-12 justify-center self-start">
           <Text className="text-base font-semibold" style={{ color: palette.accent }}>
