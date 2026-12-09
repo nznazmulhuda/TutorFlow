@@ -1,4 +1,4 @@
-import { Redirect, Tabs } from 'expo-router';
+import { Redirect, Tabs, type ErrorBoundaryProps } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { WorkspaceLock } from '../../src/device/workspace-lock';
@@ -82,5 +82,16 @@ export default function WorkspaceLayout() {
         </WorkspaceLock>
       </WorkspaceAppearance>
     </WorkspaceContext.Provider>
+  );
+}
+
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  return (
+    <View className="flex-1 justify-center gap-4 bg-flow-bg p-6">
+      <Text accessibilityRole="alert" className="text-base text-flow-text">
+        TutorFlow could not open the workspace. Your account and saved records have not been reset.
+      </Text>
+      <MainButton label="Retry workspace" onPress={() => void retry()} />
+    </View>
   );
 }
