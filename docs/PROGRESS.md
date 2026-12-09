@@ -17,3 +17,4 @@
 - Android and iOS Metro Hermes bundles exported locally. This verifies JS dependency resolution, not compilation or runtime SQLite. Native Maestro proof is prepared but not run.
 - Added a fail-closed Firebase Admin token-verification boundary and local tests for missing, revoked, verified and unconfigured sessions. The real Firebase/Neon/Vercel integration remains unverified.
 - Milestone 0 is not marked fully accepted until the pending native/cloud verification is resolved or explicitly scoped. Continue compatible foundation work without making production data or deployment changes.
+- Added shared Zod validation as foundation work: Dhaka/BDT defaults, verified time zone, date-only input, and safe integer minor units; spoofed ownership fields are rejected. Three new unit tests passed.

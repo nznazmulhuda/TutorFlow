@@ -14,9 +14,9 @@
     "doctor": "pnpm --filter @tutorflow/mobile exec expo-doctor",
     "test:web": "playwright test",
     "test:sync": "node --test apps/api/tests/compatibility-sync.node.cjs",
-    "lint": "eslint apps tests playwright.config.ts eslint.config.mjs",
-    "format": "prettier --write apps tests docs .github README.md AGENTS.md eslint.config.mjs playwright.config.ts package.json",
-    "format:check": "prettier --check apps tests docs .github README.md AGENTS.md eslint.config.mjs playwright.config.ts package.json"
+    "lint": "eslint apps packages tests playwright.config.ts eslint.config.mjs",
+    "format": "prettier --write apps packages tests docs .github README.md AGENTS.md eslint.config.mjs playwright.config.ts package.json",
+    "format:check": "prettier --check apps packages tests docs .github README.md AGENTS.md eslint.config.mjs playwright.config.ts package.json"
   },
   "devDependencies": {
     "turbo": "2.11.14",
