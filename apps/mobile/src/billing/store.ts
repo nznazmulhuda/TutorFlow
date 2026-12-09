@@ -3,6 +3,10 @@ import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrat
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
 import {
   billingPlan,
+  expenseEvent,
+  nextExpense,
+  type ExpenseEvent,
+  type ExpenseInput,
   invoicesThrough,
   issuedInvoice,
   ledgerCommand,
@@ -57,12 +61,30 @@ class LedgerRecord extends Model {
   }
 }
 
+class ExpenseRecord extends Model {
+  static table = 'local_tutor_expenses';
+  read(): ExpenseEvent {
+    return expenseEvent.parse(JSON.parse(String(this._getRaw('snapshot'))));
+  }
+  write(event: ExpenseEvent) {
+    this._setRaw('snapshot', JSON.stringify(event));
+  }
+}
+
+const expenseTable = tableSchema({
+  name: ExpenseRecord.table,
+  columns: [{ name: 'snapshot', type: 'string' }],
+});
 const ledgerTable = table(LedgerRecord.table);
 const migrations = schemaMigrations({
   migrations: [
     {
       toVersion: 2,
       steps: [createTable({ name: ledgerTable.name, columns: ledgerTable.columnArray })],
+    },
+    {
+      toVersion: 3,
+      steps: [createTable({ name: expenseTable.name, columns: expenseTable.columnArray })],
     },
   ],
 });
@@ -79,8 +101,8 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
     adapter: new LokiJSAdapter({
       dbName: name + '-billing',
       schema: appSchema({
-        version: 2,
-        tables: [table(PlanRecord.table), table(InvoiceRecord.table), ledgerTable],
+        version: 3,
+        tables: [table(PlanRecord.table), table(InvoiceRecord.table), ledgerTable, expenseTable],
       }),
       migrations,
       useWebWorker: false,
@@ -95,11 +117,17 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
         onversionchange: () => fail('Billing storage changed. Reload before editing.'),
       },
     }),
-    modelClasses: [PlanRecord, InvoiceRecord, LedgerRecord],
+    modelClasses: [PlanRecord, InvoiceRecord, LedgerRecord, ExpenseRecord],
   });
   const plans = db.get<PlanRecord>(PlanRecord.table);
   const invoices = db.get<InvoiceRecord>(InvoiceRecord.table);
   const ledger = db.get<LedgerRecord>(LedgerRecord.table);
+  const expenses = db.get<ExpenseRecord>(ExpenseRecord.table);
+  async function listExpenses() {
+    return (await expenses.query().fetch())
+      .map((entry) => entry.read())
+      .sort((a, b) => b.on.localeCompare(a.on));
+  }
   async function studentEvents(studentId: string) {
     return (await ledger.query(Q.where('student_id', studentId)).fetch()).map((entry) =>
       entry.read(),
@@ -117,6 +145,19 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
   }
   return {
     listPlans: studentPlans,
+    listExpenses,
+    async appendExpense(input: ExpenseInput, today: string) {
+      return db.write(async () => {
+        if (issue) throw new Error(issue);
+        const event = nextExpense(input, await listExpenses(), today);
+        if (!event) return false;
+        await expenses.create((record) => {
+          record._raw.id = 'expense:' + event.id;
+          record.write(event);
+        });
+        return true;
+      });
+    },
     async readStatement(studentId: string, today: string) {
       return db.read(async () => {
         const [invoices, events] = await Promise.all([

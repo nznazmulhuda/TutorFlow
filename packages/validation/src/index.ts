@@ -57,3 +57,4 @@ export * from './attendance.ts';
 export * from './billing.ts';
 export * from './payment-ledger.ts';
 export * from './billing-export.ts';
+export * from './expenses.ts';

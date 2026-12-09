@@ -11,6 +11,7 @@ import {
   studentStatuses,
   type AttendanceInput,
   type BillingPlan,
+  type ExpenseInput,
   type GuardianCreate,
   type LedgerCommand,
   type ReplacementInput,
@@ -246,6 +247,13 @@ function createStudentStore(name: string) {
       return () => {
         listeners.delete(listener);
       };
+    },
+    async listExpenses() {
+      return billing().listExpenses();
+    },
+    async appendExpense(input: ExpenseInput, today: string) {
+      ensureWritable();
+      return billing().appendExpense(input, today);
     },
     async readBillingStatement(studentId: string, today: string) {
       await records.find(studentId);

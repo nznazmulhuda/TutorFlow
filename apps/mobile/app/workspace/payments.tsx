@@ -5,6 +5,7 @@ import { createWallClock, studentBillingCsv } from '@tutorflow/validation';
 import { AdjustmentForm, adjustmentLabels } from '../../src/billing/adjustment-form';
 import { Card, Choice, taka } from '../../src/billing/controls';
 import { PaymentForm, PlanForm, planNames } from '../../src/billing/forms';
+import { ExpensesPanel } from '../../src/billing/expenses-panel';
 import { downloadLocalFile, Receipt } from '../../src/billing/receipt';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
@@ -341,7 +342,7 @@ function StudentBilling({
 }
 
 export default function PaymentsScreen() {
-  const { tutorId } = useWorkspace();
+  const { tutorId, profile } = useWorkspace();
   const { palette } = useAppearance();
   const [students, setStudents] = useState<LocalStudent[]>([]);
   const [selected, setSelected] = useState('');
@@ -403,6 +404,14 @@ export default function PaymentsScreen() {
       </Card>
       {student && store && (
         <StudentBilling key={student.id} student={student} store={store} storageIssue={issue} />
+      )}
+      {store && (
+        <ExpensesPanel
+          today={createWallClock(profile.timezone).dateAt(Date.now())}
+          disabled={!!issue}
+          list={store.listExpenses}
+          append={store.appendExpense}
+        />
       )}
     </WorkspacePage>
   );
