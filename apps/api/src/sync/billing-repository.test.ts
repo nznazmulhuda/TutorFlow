@@ -30,7 +30,10 @@ function batch(
   lastPulledAt: number,
   changes: Partial<
     Record<
-      'local_billing_plans' | 'local_billing_pauses' | 'local_billing_invoices',
+      | 'local_billing_plans'
+      | 'local_billing_pauses'
+      | 'local_billing_invoices'
+      | 'local_payment_ledger',
       ReturnType<typeof empty>
     >
   > = {},
@@ -40,6 +43,7 @@ function batch(
     changes: {
       local_billing_plans: empty(),
       local_billing_pauses: empty(),
+      local_payment_ledger: empty(),
       local_billing_invoices: empty(),
       ...changes,
     },
@@ -249,4 +253,93 @@ test('class billing counts finalized completed schedule occurrences, not absent 
   );
   const collection: Collection = 'local_billing_invoices';
   expect((await repo.pull('owner', before)).changes[collection].created).toEqual([submitted]);
+});
+
+const invoiceKey = 'monthly:calendar-month:2026-02-01';
+const ledgerRow = (id: string, input: object, studentId = 's1') =>
+  wire('ledger:' + studentId + ':' + id, studentId, { id, studentId, on: '2026-03-01', ...input });
+const payment = (id: string, amountMinor: number) =>
+  ledgerRow(id, {
+    kind: 'payment',
+    amountMinor,
+    method: 'Cash',
+    note: '',
+    allocations: [{ invoiceKey, amountMinor }],
+  });
+const ledgerBatch = (lastPulledAt: number, ...rows: BillingWire[]) =>
+  batch(lastPulledAt, { local_payment_ledger: created(...rows) });
+
+test('payment, dependent advance allocation and reversal share one checkpoint and cannot rewrite history', async () => {
+  const before = await cursor();
+  const source = ledgerRow('advance', {
+    kind: 'payment',
+    amountMinor: 50000,
+    method: 'bKash',
+    note: '',
+    allocations: [],
+  });
+  const allocation = ledgerRow('allocation', {
+    kind: 'advance-allocation',
+    paymentId: 'advance',
+    invoiceKey,
+    amountMinor: 10000,
+  });
+  const reversal = ledgerRow('original-reversal', {
+    kind: 'reversal',
+    paymentId: 'advance',
+    reason: 'Fixture refund',
+  });
+  const wrong = ledgerRow('wrong', {
+    kind: 'advance-allocation',
+    paymentId: 'advance',
+    invoiceKey,
+    amountMinor: 50001,
+  });
+  await expect(repo.push('owner', ledgerBatch(before, source, wrong))).rejects.toThrow(
+    'BILLING_LEDGER_CONFLICT',
+  );
+  expect((await repo.pull('owner', before)).changes.local_payment_ledger.created).toEqual([]);
+  const request = ledgerBatch(before, source, allocation, reversal);
+  await repo.push('owner', request);
+  await repo.push('owner', request);
+  const result = await repo.pull('owner', before);
+  expect(result.timestamp).toBe(before + 1);
+  expect(result.changes.local_payment_ledger.created).toEqual([source, allocation, reversal]);
+  const repeat = ledgerRow('second-reversal', {
+    kind: 'reversal',
+    paymentId: 'advance',
+    reason: 'Cannot reverse twice',
+  });
+  await expect(repo.push('owner', ledgerBatch(result.timestamp, repeat))).rejects.toThrow(
+    'BILLING_LEDGER_CONFLICT',
+  );
+  const rewritten = ledgerRow('original-reversal', {
+    kind: 'reversal',
+    paymentId: 'advance',
+    reason: 'Changed audit history',
+  });
+  await expect(repo.push('owner', ledgerBatch(result.timestamp, rewritten))).rejects.toThrow(
+    'BILLING_RECORD_IMMUTABLE',
+  );
+});
+
+test('serialized devices cannot allocate the same invoice balance twice', async () => {
+  const before = await cursor();
+  const results = await Promise.allSettled([
+    repo.push('owner', ledgerBatch(before, payment('device-a', 300000))),
+    repo.push('owner', ledgerBatch(before, payment('device-b', 300000))),
+  ]);
+  expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+  const result = await repo.pull('owner', before);
+  expect(result.timestamp).toBe(before + 1);
+  expect(result.changes.local_payment_ledger.created).toHaveLength(1);
+  const foreign = ledgerRow(
+    'foreign-reversal',
+    { kind: 'reversal', paymentId: 'advance', reason: 'Not owned' },
+    'other-student',
+  );
+  await expect(repo.push('other', ledgerBatch(await cursor('other'), foreign))).rejects.toThrow(
+    'BILLING_LEDGER_CONFLICT',
+  );
+  expect((await repo.pull('other', 0)).changes.local_payment_ledger.created).toEqual([]);
 });

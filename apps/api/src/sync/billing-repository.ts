@@ -4,7 +4,9 @@ import {
   billingSyncCollections,
   createWallClock,
   invoicesThrough,
+  ledgerStatement,
   nextBillingPause,
+  nextLedgerEvent,
   parseAttendanceRow,
   parseBillingSyncPush,
   parseBillingSyncRow,
@@ -12,6 +14,7 @@ import {
   type BillingPlan,
   type BillingWire,
   type IssuedInvoice,
+  type LedgerEvent,
 } from '@tutorflow/validation';
 import {
   lockClock,
@@ -47,15 +50,20 @@ function scoped() {
     plans: [] as BillingPlan[],
     pauses: [] as BillingPause[],
     invoices: [] as IssuedInvoice[],
+    ledger: [] as LedgerEvent[],
   };
 }
 function remember(book: ReturnType<typeof scoped>, row: Entry) {
   if (row.collection === 'local_billing_plans') book.plans.push(row.value);
   else if (row.collection === 'local_billing_pauses') book.pauses.push(row.value);
-  else book.invoices.push(row.value);
+  else if (row.collection === 'local_billing_invoices') book.invoices.push(row.value);
+  else book.ledger.push(row.value);
 }
 function sortKey(row: Entry) {
-  return row.collection === 'local_billing_invoices' ? row.value.closesOn : row.value.startsOn;
+  if (row.collection === 'local_billing_invoices') return row.value.closesOn;
+  // Preserve the client's append order for payments and dependent operations.
+  if (row.collection === 'local_payment_ledger') return '';
+  return row.value.startsOn;
 }
 
 export function createBillingSyncRepository(connection: SyncConnection, now = Date.now) {
@@ -68,6 +76,7 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
           local_billing_plans: changes(),
           local_billing_invoices: changes(),
           local_billing_pauses: changes(),
+          local_payment_ledger: changes(),
         };
         const { rows } = await query(sql`
           SELECT item.collection, item.id, item.student_id, item.snapshot
@@ -75,7 +84,7 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
             ON item.tutor_id = version.tutor_id AND item.collection = version.collection AND item.id = version.record_id
           WHERE version.tutor_id = ${tutor} AND version.revision > ${after}
             AND version.revision <= ${timestamp} AND NOT version.deleted
-          ORDER BY version.revision, item.id
+          ORDER BY version.revision, item.position, item.id
         `);
         for (const row of rows) {
           const clean = decode(row);
@@ -108,7 +117,7 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
         const byBusiness = new Set<string>();
         const wireId = (row: Entry) => row.collection + ':' + row.wire.id;
         const identity = (row: Entry) => row.collection + ':' + row.wire.student_id + ':' + row.key;
-        let changed = false;
+        let position = 0;
         for (const student of new Set(batch.rows.map((row) => row.wire.student_id))) {
           impacted.set(student, scoped());
           const { rows } = await query(sql`
@@ -150,6 +159,15 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
               nextBillingPause(entry.value, book.pauses, book.invoices);
             } catch {
               throw new SyncConflict('BILLING_PAUSE_CONFLICT');
+            }
+          } else if (collection === 'local_payment_ledger') {
+            if (entry.value.on > today) throw new SyncConflict('BILLING_LEDGER_DATE_INVALID');
+            try {
+              const event = nextLedgerEvent(entry.value, book.invoices, book.ledger);
+              if (!event || !exact(event, entry.value)) throw new Error('Ledger entry mismatch');
+              ledgerStatement(wire.student_id, book.invoices, [...book.ledger, event], today);
+            } catch {
+              throw new SyncConflict('BILLING_LEDGER_CONFLICT');
             }
           } else {
             const candidate = entry.value;
@@ -196,17 +214,17 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
               throw new SyncConflict('BILLING_INVOICE_NOT_DERIVED');
             }
           }
+          position += 1;
           await query(sql`
-            INSERT INTO billing_sync_entries (tutor_id, collection, id, student_id, business_key, snapshot)
-            VALUES (${tutor}, ${collection}, ${wire.id}, ${wire.student_id}, ${entry.key}, ${wire.snapshot}::jsonb)
+            INSERT INTO billing_sync_entries (tutor_id, collection, id, student_id, business_key, position, snapshot)
+            VALUES (${tutor}, ${collection}, ${wire.id}, ${wire.student_id}, ${entry.key}, ${position}, ${wire.snapshot}::jsonb)
           `);
           await recordVersion(query, tutor, collection, wire.id, revision, false, version);
           byId.set(wireId(entry), entry);
           byBusiness.add(identity(entry));
           remember(book, entry);
-          changed = true;
         }
-        if (changed)
+        if (position)
           await query(sql`UPDATE sync_clocks SET revision = ${revision} WHERE tutor_id = ${tutor}`);
         await query(sql`INSERT INTO sync_receipts (tutor_id, hash) VALUES (${tutor}, ${hash})`);
       });

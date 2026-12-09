@@ -135,3 +135,9 @@
 - Added append-only plans, pauses and deterministic invoices with isolated PostgreSQL tests.
 - Server computes invoice amounts and class eligibility from stored inputs rather than trusting the client.
 - Payment ledger, expenses and Android billing transport remain open.
+
+### Payment ledger sync foundation (local dev)
+
+- Payment records, allocations, adjustments and reversals use the same append-only billing checkpoint.
+- Tests cover atomic rollback, retry after a successful transaction, tenant isolation and two devices competing for the same invoice balance.
+- Expense sync, Android billing transport and live verification remain open.

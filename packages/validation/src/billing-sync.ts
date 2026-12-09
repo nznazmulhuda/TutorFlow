@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import { billingPause, billingPlan, issuedInvoice } from './billing.ts';
+import { ledgerCommand } from './payment-ledger.ts';
 import { syncCursor, syncRecordId } from './sync.ts';
 
 export const billingSyncCollections = [
   'local_billing_plans',
   'local_billing_pauses',
   'local_billing_invoices',
+  'local_payment_ledger',
 ] as const;
 export type BillingSyncCollection = (typeof billingSyncCollections)[number];
 const raw = z.preprocess(
@@ -54,6 +56,21 @@ export function parseBillingSyncRow(collection: BillingSyncCollection, value: un
         return null;
       return { collection, ...finish(pause.data, pause.data.id) };
     }
+    if (collection === 'local_payment_ledger') {
+      const parsedEvent = ledgerCommand.safeParse(body);
+      if (!parsedEvent.success) return null;
+      const event = parsedEvent.data;
+      if (
+        wire.student_id !== event.studentId ||
+        wire.id !== 'ledger:' + wire.student_id + ':' + event.id
+      )
+        return null;
+      if (event.kind === 'payment')
+        event.allocations.sort((a, b) =>
+          a.invoiceKey < b.invoiceKey ? -1 : a.invoiceKey > b.invoiceKey ? 1 : 0,
+        );
+      return { collection, ...finish(event, event.id) };
+    }
     const invoice = issuedInvoice.safeParse(body);
     if (
       !invoice.success ||
@@ -78,6 +95,7 @@ const push = z.strictObject({
     local_billing_plans: changes,
     local_billing_pauses: changes,
     local_billing_invoices: changes,
+    local_payment_ledger: changes.optional(),
   }),
 });
 export function parseBillingSyncPush(value: unknown) {
@@ -86,7 +104,7 @@ export function parseBillingSyncPush(value: unknown) {
   const rows = [];
   for (const collection of billingSyncCollections) {
     const ids = new Set<string>();
-    for (const item of parsed.data.changes[collection].created) {
+    for (const item of parsed.data.changes[collection]?.created ?? []) {
       const valid = parseBillingSyncRow(collection, item);
       if (!valid || ids.has(item.id)) return null;
       ids.add(item.id);

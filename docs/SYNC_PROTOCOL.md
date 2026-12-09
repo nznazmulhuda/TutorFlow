@@ -144,3 +144,18 @@ This is repository-only. Payments, allocations, corrections and expenses
 are not enabled for cloud sync until their commands and dependencies can
 be replayed safely in the same billing checkpoint. Migration 0005 has not
 been applied to live Neon.
+
+### Billing sync: payment ledger
+
+Migration 0006 adds payments, advance allocations, reversals and adjustments
+to the same billing transaction. The aggregate validates every new command
+against tenant-owned invoices and the running balance, using integer minor
+units. Ledger rows are applied in submitted append order, so a payment can
+be referenced later in the same push. A stable per-revision position preserves
+that order in pulls. A receipt retry does not reapply a command; matching
+record IDs with different content or repeated reversals are rejected. One
+tutor's concurrent writes serialize against their current invoice balances.
+
+No payment is executed by this code; it synchronizes records of payments.
+Expense corrections, billing transport, and device/cloud verification remain
+pending. This migration has only been applied to isolated PostgreSQL fixtures.

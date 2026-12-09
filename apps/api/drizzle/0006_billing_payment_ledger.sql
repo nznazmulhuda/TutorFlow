@@ -1,0 +1,3 @@
+ALTER TABLE "billing_sync_entries" DROP CONSTRAINT "billing_sync_collection";--> statement-breakpoint
+ALTER TABLE "billing_sync_entries" ADD COLUMN "position" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "billing_sync_entries" ADD CONSTRAINT "billing_sync_collection" CHECK ("billing_sync_entries"."collection" in ('local_billing_plans', 'local_billing_invoices', 'local_billing_pauses', 'local_payment_ledger'));

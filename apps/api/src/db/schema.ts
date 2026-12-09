@@ -7,6 +7,7 @@ import {
   date,
   foreignKey,
   index,
+  integer,
   jsonb,
   pgEnum,
   pgTable,
@@ -225,6 +226,7 @@ export const billingSyncEntries = pgTable(
     id: text('id').notNull(),
     studentId: text('student_id').notNull(),
     businessKey: text('business_key').notNull(),
+    position: integer('position').notNull().default(0),
     snapshot: jsonb('snapshot').notNull(),
   },
   (row) => [
@@ -242,7 +244,7 @@ export const billingSyncEntries = pgTable(
     ),
     check(
       'billing_sync_collection',
-      sql`${row.collection} in ('local_billing_plans', 'local_billing_invoices', 'local_billing_pauses')`,
+      sql`${row.collection} in ('local_billing_plans', 'local_billing_invoices', 'local_billing_pauses', 'local_payment_ledger')`,
     ),
   ],
 );
