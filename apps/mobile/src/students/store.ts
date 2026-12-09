@@ -265,6 +265,11 @@ function createStudentStore(name: string) {
     for (const callback of academicChanges) callback();
   }
 
+  const scheduleChanges = new Set<() => void>();
+  function notifySchedulingChange() {
+    for (const callback of scheduleChanges) callback();
+  }
+
   return {
     synchronize(transport: SyncTransport) {
       ensureWritable();
@@ -277,6 +282,16 @@ function createStudentStore(name: string) {
         activeSync = undefined;
       });
       return activeSync;
+    },
+    onSchedulingChange(callback: () => void) {
+      scheduleChanges.add(callback);
+      return () => {
+        scheduleChanges.delete(callback);
+      };
+    },
+    async synchronizeScheduling(parent: SyncTransport, child: SyncTransport) {
+      await this.synchronize(parent);
+      await schedules().synchronize(child);
     },
     onAcademicChange(callback: () => void) {
       academicChanges.add(callback);
@@ -485,10 +500,12 @@ function createStudentStore(name: string) {
       return schedules().listReplacements();
     },
     async moveSchedule(scheduleId: string, date: string, input: ReplacementInput) {
-      return db.write(async () => {
+      const result = await db.write(async () => {
         ensureWritable();
         return schedules().move(scheduleId, date, input);
       });
+      notifySchedulingChange();
+      return result;
     },
     async recordAttendance(
       scheduleId: string,
@@ -496,7 +513,7 @@ function createStudentStore(name: string) {
       values: AttendanceInput,
       expectedStartsAt: number,
     ) {
-      return db.write(async () => {
+      const result = await db.write(async () => {
         ensureWritable();
         const rules = await schedules().list();
         const rule = rules.find((item) => item.id === scheduleId);
@@ -511,16 +528,20 @@ function createStudentStore(name: string) {
           expectedStartsAt,
         );
       });
+      notifySchedulingChange();
+      return result;
     },
     async listSchedules(studentId?: string) {
       return schedules().list(studentId);
     },
     async createSchedule(values: WeeklySchedule, timezone: string) {
       // Serializes schedule creation against archiving the same student.
-      return db.write(async () => {
+      const result = await db.write(async () => {
         await requireEditable(values.studentId);
         return schedules().create(values, timezone);
       });
+      notifySchedulingChange();
+      return result;
     },
     async list() {
       const found = await records.query(Q.sortBy('full_name', Q.asc)).fetch();

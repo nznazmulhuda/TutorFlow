@@ -2,7 +2,7 @@ import { Redirect, Tabs } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { WorkspaceLock } from '../../src/device/workspace-lock';
-import { AcademicSyncSession } from '../../src/sync/academic-session';
+import { AcademicSyncSession, SchedulingSyncSession } from '../../src/sync/academic-session';
 import { ReminderSession } from '../../src/reminders/session';
 import { MainButton } from '../../src/auth/auth-controls';
 import { WorkspaceContext, useWorkspaceAccess } from '../../src/workspace/access';
@@ -69,6 +69,7 @@ export default function WorkspaceLayout() {
       <WorkspaceAppearance key={access.tutorId} tutorId={access.tutorId}>
         <ReminderSession />
         <AcademicSyncSession />
+        <SchedulingSyncSession />
         <WorkspaceLock key={access.tutorId}>
           <WorkspaceTabs />
         </WorkspaceLock>

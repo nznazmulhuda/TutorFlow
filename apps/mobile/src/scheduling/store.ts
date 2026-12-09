@@ -1,5 +1,7 @@
 import { appSchema, Database, Model, Q, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
+import { synchronize } from '@nozbe/watermelondb/sync';
+import type { SyncTransport } from '../sync/transport';
 import { workspaceAdapter } from '../db/workspace-adapter';
 import {
   addCalendarDays,
@@ -153,7 +155,16 @@ export function createScheduleStore(name: string, reportIssue: (message: string)
     return (await replacements.query().fetch()).map((row) => row.read());
   }
 
+  let pending: Promise<void> | undefined;
   return {
+    synchronize(transport: SyncTransport) {
+      if (issue) throw new Error(issue);
+      if (pending) return pending;
+      pending = synchronize({ database: db, ...transport }).finally(() => {
+        pending = undefined;
+      });
+      return pending;
+    },
     listReplacements: readReplacements,
     onReminderInputsChanged(listener: () => void) {
       return db.experimentalSubscribe(

@@ -5,6 +5,7 @@ import { parseBrowserOrigin } from './routes/profile-cors.ts';
 import type { SyncRepository } from './sync/repository.ts';
 import { registerAcademicSync } from './routes/academic-sync.ts';
 import type { AcademicSyncRepository } from './sync/academic-repository.ts';
+import { registerSchedulingSync, type SchedulingRepository } from './routes/scheduling-sync.ts';
 import { registerSync } from './routes/sync.ts';
 import { registerTutorProfile } from './routes/tutor-profile.ts';
 
@@ -30,12 +31,14 @@ export function createServer({
   browserOrigin,
   sync,
   academicSync,
+  schedulingSync,
 }: {
   verifyIdToken?: VerifyIdToken;
   profiles?: TutorProfileRepository;
   browserOrigin?: string;
   sync?: SyncRepository;
   academicSync?: AcademicSyncRepository;
+  schedulingSync?: SchedulingRepository;
 } = {}) {
   const server = Fastify({ logger: false, bodyLimit: 64 * 1024 });
 
@@ -77,6 +80,7 @@ export function createServer({
   registerTutorProfile(server, authenticate, profiles, origin);
   registerSync(server, authenticate, sync, origin);
   registerAcademicSync(server, authenticate, academicSync, origin);
+  registerSchedulingSync(server, authenticate, schedulingSync, origin);
 
   return server;
 }

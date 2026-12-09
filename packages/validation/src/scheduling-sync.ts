@@ -199,3 +199,39 @@ export function weeklyDhakaRulesOverlap(a: WeeklySchedule, b: WeeklySchedule) {
   }
   return false;
 }
+
+export const schedulingPullQuery = z.strictObject({
+  schemaVersion: z.literal('3'),
+  lastPulledAt: z
+    .string()
+    .max(16)
+    .regex(/^[0-9]+$/)
+    .transform(Number)
+    .pipe(syncCursor)
+    .optional(),
+});
+
+function createdOnly<T extends z.ZodType>(row: T) {
+  return z.strictObject({ created: z.array(row), updated: z.tuple([]), deleted: z.tuple([]) });
+}
+const schedulingPull = z.strictObject({
+  timestamp: syncCursor.min(1),
+  changes: z.strictObject({
+    weekly_schedules: createdOnly(rawRow),
+    class_replacements: createdOnly(rawReplacement),
+    class_attendance: createdOnly(rawAttendance),
+  }),
+});
+
+export function parseSchedulingPullResult(value: unknown) {
+  const parsed = schedulingPull.safeParse(value);
+  if (!parsed.success) return null;
+  const weekly_schedules = normalize(parsed.data.changes.weekly_schedules, parseWeeklyScheduleRow);
+  const class_replacements = normalize(parsed.data.changes.class_replacements, parseReplacementRow);
+  const class_attendance = normalize(parsed.data.changes.class_attendance, parseAttendanceRow);
+  if (!weekly_schedules || !class_replacements || !class_attendance) return null;
+  return {
+    timestamp: parsed.data.timestamp,
+    changes: { weekly_schedules, class_replacements, class_attendance },
+  };
+}

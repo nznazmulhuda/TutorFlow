@@ -114,5 +114,19 @@ buffers. Attendance outcomes and saved notes are immutable.
 
 This depends on the existing local app recording the time of finalization;
 replacement records do not expose their creation time and may sync after
-the class date. There is intentionally no HTTP route or mobile rollout yet.
-Migrations 0003 and 0004 were tested only in isolated PostgreSQL fixtures.
+the class date.
+
+The opt-in v3 HTTP endpoint is `/api/v1/sync/scheduling/{pull,push}`.
+Both base and scheduling-specific flags must be on at each side. The Android
+foreground session syncs students first; all three scheduling collections
+use the same Watermelon checkpoint. Schema migration requests are not accepted
+by this endpoint, independently of existing local SQLite schema migrations.
+The server caps incoming pushes at 250 rows per change category and 4 MiB.
+Rollout is off by default. A rejected cross-device conflict does not overwrite
+a finalized result on the server; the app still needs a way to resolve a
+conflicting local pending record or a batch over the limit before enabling
+this by default.
+
+Migrations 0003 and 0004 and the interrupted push/reconnect round trip were
+tested in isolated PostgreSQL and Watermelon fixtures, not on a real phone
+or hosted Neon.

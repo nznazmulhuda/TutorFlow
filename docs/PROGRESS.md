@@ -123,3 +123,9 @@
 - Weekly schedules, makeup and finalized attendance now share a single server transaction and checkpoint.
 - Verified atomic rollback and cross-account separation, plus moved-class timing and duplicate/finalized conflicts.
 - HTTP transport, mobile reconnect and live Neon validation remain open. APK stays paused.
+
+### Schedule sync transport and reconnect (local dev)
+
+- Opt-in Fastify endpoint and Android foreground/reconnect wiring for weekly rules, makeup and attendance.
+- Isolated two-client round trip passed for offline writes, lost server acknowledgment, retry and tutor isolation.
+- Device SQLite/restart, real Neon, large offline backlog handling, conflict resolution and finance remain open.

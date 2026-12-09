@@ -1,19 +1,29 @@
 import { useEffect } from 'react';
 import { openStudentStore } from '../students/store';
 import { useWorkspace } from '../workspace/access';
+import { createSchedulingTransport } from './scheduling-transport';
 import { createAcademicTransport } from './academic-transport';
 import { observeConnectivity } from './connectivity';
 import { createSyncTransport, retryDelay } from './transport';
 
-const enabled =
-  process.env.EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED === '1' &&
-  process.env.EXPO_PUBLIC_TUTORFLOW_ACADEMIC_SYNC_ENABLED === '1';
+const baseEnabled = process.env.EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED === '1';
+const academicEnabled =
+  baseEnabled && process.env.EXPO_PUBLIC_TUTORFLOW_ACADEMIC_SYNC_ENABLED === '1';
+const schedulingEnabled =
+  baseEnabled && process.env.EXPO_PUBLIC_TUTORFLOW_SCHEDULING_SYNC_ENABLED === '1';
 const origin = process.env.EXPO_PUBLIC_TUTORFLOW_API_ORIGIN;
 
 export function AcademicSyncSession() {
+  return academicEnabled ? <WorkspaceDomainSync domain="academics" /> : null;
+}
+
+export function SchedulingSyncSession() {
+  return schedulingEnabled ? <WorkspaceDomainSync domain="scheduling" /> : null;
+}
+
+function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' }) {
   const { tutorId, getIdToken } = useWorkspace();
   useEffect(() => {
-    if (!enabled) return;
     const controller = new AbortController();
     const parent = createSyncTransport(origin, getIdToken, controller.signal);
     if (!parent) return;
@@ -43,16 +53,22 @@ export function AcademicSyncSession() {
       running = true;
       try {
         const store = await storeReady;
-        await store.synchronizeAcademic(parent, (collection) => {
-          const transport = createAcademicTransport(
-            origin,
-            collection,
-            getIdToken,
-            controller.signal,
-          );
-          if (!transport) throw new Error('Academic sync API is not configured.');
-          return transport;
-        });
+        if (domain === 'scheduling') {
+          const scheduling = createSchedulingTransport(origin, getIdToken, controller.signal);
+          if (!scheduling) throw new Error('Scheduling sync API is not configured.');
+          await store.synchronizeScheduling(parent, scheduling);
+        } else {
+          await store.synchronizeAcademic(parent, (collection) => {
+            const transport = createAcademicTransport(
+              origin,
+              collection,
+              getIdToken,
+              controller.signal,
+            );
+            if (!transport) throw new Error('Academic sync API is not configured.');
+            return transport;
+          });
+        }
         failures = 0;
       } catch (error) {
         const delay = retryDelay(++failures, error);
@@ -67,11 +83,15 @@ export function AcademicSyncSession() {
     }
     void storeReady
       .then((store) => {
-        if (!controller.signal.aborted)
-          unlisten = store.onAcademicChange(() => {
-            failures = 0;
-            schedule();
-          });
+        if (controller.signal.aborted) return;
+        const changed = () => {
+          failures = 0;
+          schedule();
+        };
+        unlisten =
+          domain === 'scheduling'
+            ? store.onSchedulingChange(changed)
+            : store.onAcademicChange(changed);
       })
       .catch(() => {});
     const unsubscribe = observeConnectivity((online, visible) => {
@@ -87,6 +107,6 @@ export function AcademicSyncSession() {
       unlisten?.();
       unsubscribe();
     };
-  }, [tutorId, getIdToken]);
+  }, [tutorId, getIdToken, domain]);
   return null;
 }
