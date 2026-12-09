@@ -64,8 +64,8 @@ jobs:
           node - <<'NODE'
           const fs = require('node:fs');
           const config = JSON.parse(fs.readFileSync('app.json', 'utf8'));
-          config.expo.name = 'TutorFlow QA Emulator';
-          config.expo.android.package += '.qa.recovery';
+          config.expo.name = 'TutorFlow QA Emulator Fix';
+          config.expo.android.package += '.qa.emulator';
           config.expo.plugins = config.expo.plugins.filter((plugin) =>
             (Array.isArray(plugin) ? plugin[0] : plugin) !== 'expo-dev-client');
           fs.writeFileSync('app.json', JSON.stringify(config, null, 2) + '\n');
@@ -101,7 +101,7 @@ jobs:
           "$apk_signer" verify --verbose "$apk"
           aapt="$(dirname "$apk_signer")/aapt"
           "$aapt" dump badging "$apk" > "$RUNNER_TEMP/tutorflow-badging.txt"
-          grep -q "package: name='com.nazmulhuda.tutorflow.qa.recovery'" "$RUNNER_TEMP/tutorflow-badging.txt"
+          grep -q "package: name='com.nazmulhuda.tutorflow.qa.emulator'" "$RUNNER_TEMP/tutorflow-badging.txt"
           if grep -q '^application-debuggable' "$RUNNER_TEMP/tutorflow-badging.txt"; then
             echo "::error::The artifact unexpectedly permits debugging."
             exit 1
@@ -109,13 +109,13 @@ jobs:
           abis=$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $3 ~ /\.so$/ {print $2}' | sort -u)
           test "$abis" = x86_64
           mkdir -p artifacts
-          name="TutorFlow-QA-Emulator-x86_64-${GITHUB_SHA:0:8}.apk"
+          name="TutorFlow-QA-Emulator-Fix-x86_64-${GITHUB_SHA:0:8}.apk"
           cp "$apk" "artifacts/$name"
           (cd artifacts && sha256sum "$name" > "$name.sha256")
           printf 'APK: **%s** (%s bytes, %s)\n' "$name" "$(stat -c %s "$apk")" "$abis" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: TutorFlow-QA-Emulator-x86_64
+          name: TutorFlow-QA-Emulator-Fix-x86_64
           path: artifacts/
           if-no-files-found: error
           compression-level: 0
