@@ -343,3 +343,119 @@ test('serialized devices cannot allocate the same invoice balance twice', async 
   );
   expect((await repo.pull('other', 0)).changes.local_payment_ledger.created).toEqual([]);
 });
+
+const expense = (id: string, record: object) => ({
+  id: 'expense:' + id,
+  snapshot: JSON.stringify({ id, on: '2026-03-10', ...record }),
+});
+function expenseBatch(lastPulledAt: number, ...rows: ReturnType<typeof expense>[]) {
+  const request = batch(lastPulledAt);
+  return {
+    ...request,
+    changes: {
+      ...request.changes,
+      local_tutor_expenses: {
+        created: rows,
+        updated: [],
+        deleted: [],
+      },
+    },
+  };
+}
+
+test('expenses are tutor-scoped without a student; corrections commit as an atomic, replayable pair', async () => {
+  const before = await cursor();
+  const source = expense('source-expense', {
+    kind: 'expense',
+    category: 'travel',
+    amountMinor: 25000,
+    note: 'Fixture',
+  });
+  const undo = expense('fix_undo', {
+    kind: 'reversal',
+    expenseId: 'source-expense',
+    reason: 'Corrected receipt',
+  });
+  const replacement = expense('fix_new', {
+    kind: 'expense',
+    category: 'travel',
+    amountMinor: 5000,
+    note: 'Corrected amount',
+  });
+  await expect(repo.push('owner', expenseBatch(before, source, undo))).rejects.toThrow(
+    'EXPENSE_CORRECTION_INCOMPLETE',
+  );
+  expect((await repo.pull('owner', before)).changes.local_tutor_expenses.created).toEqual([]);
+  const payload = expenseBatch(before, replacement, undo, source);
+  await repo.push('owner', payload);
+  await repo.push('owner', payload);
+  const latest = await repo.pull('owner', before);
+  expect(latest.timestamp).toBe(before + 1);
+  expect(latest.changes.local_tutor_expenses.created).toEqual([source, undo, replacement]);
+  expect((await repo.pull('other', 0)).changes.local_tutor_expenses.created).toEqual([]);
+  const other = await cursor('other');
+  await expect(repo.push('other', expenseBatch(other, undo, replacement))).rejects.toThrow(
+    'EXPENSE_SOURCE_UNAVAILABLE',
+  );
+  expect(await cursor('other')).toBe(other);
+  await expect(
+    repo.push(
+      'owner',
+      expenseBatch(
+        latest.timestamp,
+        expense('source-expense', {
+          kind: 'expense',
+          category: 'travel',
+          amountMinor: 10000,
+          note: 'Rewrite',
+        }),
+      ),
+    ),
+  ).rejects.toThrow('EXPENSE_IMMUTABLE');
+});
+
+test('two devices cannot reverse the same expense twice; future records are rejected', async () => {
+  const before = await cursor();
+  const source = expense('other-expense', {
+    kind: 'expense',
+    category: 'other',
+    amountMinor: 12300,
+    note: '',
+  });
+  await repo.push('owner', expenseBatch(before, source));
+  const same = await cursor();
+  const outcomes = await Promise.allSettled(
+    ['undo-a', 'undo-b'].map((id) =>
+      repo.push(
+        'owner',
+        expenseBatch(
+          same,
+          expense(id, {
+            kind: 'reversal',
+            expenseId: 'other-expense',
+            reason: 'Duplicate prevention',
+          }),
+        ),
+      ),
+    ),
+  );
+  expect(outcomes.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+  const latest = await repo.pull('owner', same);
+  expect(latest.changes.local_tutor_expenses.created).toHaveLength(1);
+  await expect(
+    repo.push(
+      'owner',
+      expenseBatch(
+        latest.timestamp,
+        expense('future-expense', {
+          kind: 'expense',
+          on: '2026-08-02',
+          category: 'materials',
+          amountMinor: 5000,
+          note: '',
+        }),
+      ),
+    ),
+  ).rejects.toThrow('EXPENSE_CONFLICT');
+  expect(await cursor()).toBe(latest.timestamp);
+});

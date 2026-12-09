@@ -248,3 +248,23 @@ export const billingSyncEntries = pgTable(
     ),
   ],
 );
+
+export const billingExpenseSyncEntries = pgTable(
+  'billing_expense_sync_entries',
+  {
+    tutorId: tutorId(),
+    id: text('id').notNull(),
+    position: integer('position').notNull(),
+    reversalOf: text('reversal_of'),
+    snapshot: jsonb('snapshot').notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.id] }),
+    foreignKey({
+      name: 'billing_expense_reversal_tenant_fk',
+      columns: [row.tutorId, row.reversalOf],
+      foreignColumns: [row.tutorId, row.id],
+    }).onDelete('restrict'),
+    uniqueIndex('billing_expense_reversed_once').on(row.tutorId, row.reversalOf),
+  ],
+);

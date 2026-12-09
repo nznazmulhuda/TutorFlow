@@ -159,3 +159,15 @@ tutor's concurrent writes serialize against their current invoice balances.
 No payment is executed by this code; it synchronizes records of payments.
 Expense corrections, billing transport, and device/cloud verification remain
 pending. This migration has only been applied to isolated PostgreSQL fixtures.
+
+### Billing sync: tutor expenses and corrections
+
+Migration 0007 adds an expense stream that belongs to the tutor rather than
+a student. It shares the billing transaction and checkpoint. A correction's
+reserved `_undo` and `_new` records must arrive together, validate against
+the original expense, and commit as a pair. No other tutor can reverse that
+expense, and two devices cannot reverse the same expense twice. Exact retry
+does not create a new revision; changed history and future events are rejected.
+
+The full billing repository is still not exposed over HTTP and these
+migrations have only been tested in isolated PostgreSQL.

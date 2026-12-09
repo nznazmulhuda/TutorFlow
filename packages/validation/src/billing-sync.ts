@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { billingPause, billingPlan, issuedInvoice } from './billing.ts';
+import { expenseEvent } from './expenses.ts';
 import { ledgerCommand } from './payment-ledger.ts';
 import { syncCursor, syncRecordId } from './sync.ts';
 
@@ -10,14 +11,15 @@ export const billingSyncCollections = [
   'local_payment_ledger',
 ] as const;
 export type BillingSyncCollection = (typeof billingSyncCollections)[number];
+function withoutClientMetadata(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const clean = { ...value };
+  Reflect.deleteProperty(clean, '_status');
+  Reflect.deleteProperty(clean, '_changed');
+  return clean;
+}
 const raw = z.preprocess(
-  (value) => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-    const clean = { ...value };
-    Reflect.deleteProperty(clean, '_status');
-    Reflect.deleteProperty(clean, '_changed');
-    return clean;
-  },
+  withoutClientMetadata,
   z.strictObject({
     // Invoice and pause IDs are composed from a student ID and their business keys.
     id: z
@@ -84,6 +86,33 @@ export function parseBillingSyncRow(collection: BillingSyncCollection, value: un
   }
 }
 
+const rawExpense = z.preprocess(
+  withoutClientMetadata,
+  z.strictObject({
+    id: z.string().max(72),
+    snapshot: z.string().max(4096),
+  }),
+);
+export type ExpenseWire = z.output<typeof rawExpense>;
+export function parseExpenseSyncRow(value: unknown) {
+  const parsed = rawExpense.safeParse(value);
+  if (!parsed.success) return null;
+  try {
+    const event = expenseEvent.safeParse(JSON.parse(parsed.data.snapshot));
+    if (!event.success || parsed.data.id !== 'expense:' + event.data.id) return null;
+    return {
+      event: event.data,
+      wire: { id: parsed.data.id, snapshot: JSON.stringify(event.data) },
+    };
+  } catch {
+    return null;
+  }
+}
+const expenseChanges = z.strictObject({
+  created: z.array(rawExpense).max(250),
+  updated: z.tuple([]),
+  deleted: z.tuple([]),
+});
 const changes = z.strictObject({
   created: z.array(raw).max(250),
   updated: z.tuple([]),
@@ -96,6 +125,7 @@ const push = z.strictObject({
     local_billing_pauses: changes,
     local_billing_invoices: changes,
     local_payment_ledger: changes.optional(),
+    local_tutor_expenses: expenseChanges.optional(),
   }),
 });
 export function parseBillingSyncPush(value: unknown) {
@@ -111,5 +141,13 @@ export function parseBillingSyncPush(value: unknown) {
       rows.push(valid);
     }
   }
-  return { lastPulledAt: parsed.data.lastPulledAt, rows };
+  const expenses = [];
+  const expenseIds = new Set<string>();
+  for (const entry of parsed.data.changes.local_tutor_expenses?.created ?? []) {
+    const valid = parseExpenseSyncRow(entry);
+    if (!valid || expenseIds.has(entry.id)) return null;
+    expenseIds.add(entry.id);
+    expenses.push(valid);
+  }
+  return { lastPulledAt: parsed.data.lastPulledAt, rows, expenses };
 }

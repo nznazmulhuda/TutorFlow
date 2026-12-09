@@ -25,6 +25,8 @@ import {
   type SyncConnection,
 } from './repository.ts';
 
+import { pullExpenses, pushExpenses } from './billing-expenses.ts';
+
 type Entry = NonNullable<ReturnType<typeof parseBillingSyncRow>>;
 const changes = () => ({
   created: [] as BillingWire[],
@@ -90,7 +92,13 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
           const clean = decode(row);
           changesByTable[clean.collection].created.push(clean.wire);
         }
-        return { timestamp, changes: changesByTable };
+        return {
+          timestamp,
+          changes: {
+            ...changesByTable,
+            local_tutor_expenses: await pullExpenses(query, tutor, after, timestamp),
+          },
+        };
       });
     },
     async push(tutor: string, value: unknown) {
@@ -132,7 +140,7 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
           }
         }
         const sessions = new Map<string, Array<{ id: string; on: string }>>();
-        // Flags stay off until all five billing tables can sync as an aggregate.
+        // Process plan, pause, invoice and ledger dependencies before the independent expense stream.
         for (const entry of [...batch.rows].sort(
           (a, b) =>
             billingSyncCollections.indexOf(a.collection) -
@@ -224,6 +232,7 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
           byBusiness.add(identity(entry));
           remember(book, entry);
         }
+        position = await pushExpenses(query, tutor, batch.expenses, revision, today, position);
         if (position)
           await query(sql`UPDATE sync_clocks SET revision = ${revision} WHERE tutor_id = ${tutor}`);
         await query(sql`INSERT INTO sync_receipts (tutor_id, hash) VALUES (${tutor}, ${hash})`);

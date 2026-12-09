@@ -141,3 +141,9 @@
 - Payment records, allocations, adjustments and reversals use the same append-only billing checkpoint.
 - Tests cover atomic rollback, retry after a successful transaction, tenant isolation and two devices competing for the same invoice balance.
 - Expense sync, Android billing transport and live verification remain open.
+
+### Expense and correction sync foundation (local dev)
+
+- Expenses do not need a student; corrections append a reversal and replacement atomically in the billing checkpoint.
+- Covered interrupted or incomplete correction, duplicate reversal, tenant isolation, retry and future date rejection.
+- Authenticated HTTP, Android replay and live verification remain open.
