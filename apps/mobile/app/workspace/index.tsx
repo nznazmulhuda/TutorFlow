@@ -1,11 +1,12 @@
 import { dashboardAgenda, createWallClock, type DashboardClass } from '@tutorflow/validation';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Card, Choice, taka } from '../../src/billing/controls';
 import { openStudentStore } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
+import { formatDashboardDate } from '../../src/workspace/dashboard-date';
 import { WorkspacePage } from '../../src/workspace/page';
 
 type Summary = {
@@ -53,66 +54,71 @@ export default function WorkspaceHome() {
   const [message, setMessage] = useState('');
   const [billingIssue, setBillingIssue] = useState('');
   const [retry, setRetry] = useState(0);
-  const dateFormatter = new Intl.DateTimeFormat('en-BD', { dateStyle: 'full', timeZone: timezone });
-  const timeFormatter = new Intl.DateTimeFormat('en-BD', {
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: timezone,
-  });
+  const dateLabel = formatDashboardDate(new Date(), timezone);
+  const timeFormatter = useMemo(() => {
+    try {
+      return new Intl.DateTimeFormat('en-BD', {
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZone: timezone,
+      });
+    } catch {
+      return undefined;
+    }
+  }, [timezone]);
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
       let unlisten: (() => void) | undefined;
       const now = Date.now();
-      const today = createWallClock(timezone).dateAt(now);
-      const center = Date.parse(today + 'T00:00:00Z');
       setMessage('');
       setBillingIssue('');
-      void openStudentStore(tutorId)
-        .then(async (store) => {
-          if (!active) return;
-          unlisten = store.onStorageIssue((issue) => {
-            if (active) setMessage(issue);
-          });
-          const [students, rules, moves, results, billing] = await Promise.all([
-            store.list(),
-            store.listSchedules(),
-            store.listReplacements(),
-            store.listAttendance(center - 86_400_000, center + 2 * 86_400_000),
-            store.dashboardBalances(today).then(
-              (balances) => ({ balances, error: '' }),
-              (error: unknown) => ({
-                balances: null,
-                error: error instanceof Error ? error.message : 'Could not load issued balances.',
-              }),
-            ),
-          ]);
-          if (!active) return;
-          const activeIds = new Set(
-            students.filter((student) => student.status === 'active').map((student) => student.id),
-          );
-          const agenda = dashboardAgenda(rules, moves, results, today, timezone, now).filter(
-            (row) =>
-              activeIds.has(row.studentId) ||
-              (row.status !== 'scheduled' && row.status !== 'awaiting-result'),
-          );
-          setSummary({
-            names: new Map(students.map((student) => [student.id, student.fullName])),
-            activeStudents: activeIds.size,
-            agenda,
-            balances: billing.balances,
-          });
-          setBillingIssue(billing.error);
-        })
-        .catch((reason: unknown) => {
-          if (active) {
-            setSummary(undefined);
-            setMessage(
-              reason instanceof Error ? reason.message : 'Could not load this browser’s dashboard.',
-            );
-          }
+      void (async () => {
+        const today = createWallClock(timezone).dateAt(now);
+        const center = Date.parse(today + 'T00:00:00Z');
+        const store = await openStudentStore(tutorId);
+        if (!active) return;
+        unlisten = store.onStorageIssue((issue) => {
+          if (active) setMessage(issue);
         });
+        const [students, rules, moves, results, billing] = await Promise.all([
+          store.list(),
+          store.listSchedules(),
+          store.listReplacements(),
+          store.listAttendance(center - 86_400_000, center + 2 * 86_400_000),
+          store.dashboardBalances(today).then(
+            (balances) => ({ balances, error: '' }),
+            (error: unknown) => ({
+              balances: null,
+              error: error instanceof Error ? error.message : 'Could not load issued balances.',
+            }),
+          ),
+        ]);
+        if (!active) return;
+        const activeIds = new Set(
+          students.filter((student) => student.status === 'active').map((student) => student.id),
+        );
+        const agenda = dashboardAgenda(rules, moves, results, today, timezone, now).filter(
+          (row) =>
+            activeIds.has(row.studentId) ||
+            (row.status !== 'scheduled' && row.status !== 'awaiting-result'),
+        );
+        setSummary({
+          names: new Map(students.map((student) => [student.id, student.fullName])),
+          activeStudents: activeIds.size,
+          agenda,
+          balances: billing.balances,
+        });
+        setBillingIssue(billing.error);
+      })().catch((reason: unknown) => {
+        if (active) {
+          setSummary(undefined);
+          setMessage(
+            reason instanceof Error ? reason.message : 'Could not load this browser’s dashboard.',
+          );
+        }
+      });
       return () => {
         active = false;
         unlisten?.();
@@ -126,7 +132,8 @@ export default function WorkspaceHome() {
   return (
     <WorkspacePage title={`Welcome, ${profile.displayName}`}>
       <Text style={{ color: palette.secondary }}>
-        {dateFormatter.format(new Date())} · {timezone}
+        {dateLabel ? dateLabel + ' · ' : ''}
+        {timezone}
       </Text>
       {!!message && (
         <View className="gap-2">
@@ -188,7 +195,7 @@ export default function WorkspaceHome() {
                 </Text>
                 <Text style={{ color: palette.secondary }}>
                   {summary.names.get(row.studentId) ?? 'Student'} ·{' '}
-                  {timeFormatter.format(row.startsAt)}
+                  {timeFormatter?.format(row.startsAt) ?? 'Time unavailable'}
                 </Text>
               </View>
               <Text
