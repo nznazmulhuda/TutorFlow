@@ -1,11 +1,14 @@
 import {
   createWallClock,
   validFinancialMonth,
+  monthlyFinanceCsv,
+  type outstandingByStudent,
   type monthlyFinancialReport,
 } from '@tutorflow/validation';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
+import { downloadLocalFile } from '../../src/billing/receipt';
 import { openStudentStore } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
@@ -24,6 +27,8 @@ export default function FinanceReportScreen() {
     month: string;
     report: Report;
     names: Map<string, string>;
+    outstanding: ReturnType<typeof outstandingByStudent>;
+    today: string;
   }>();
   const [error, setError] = useState('');
   const card = { borderColor: palette.border, backgroundColor: palette.surface };
@@ -39,14 +44,18 @@ export default function FinanceReportScreen() {
       void (async () => {
         try {
           const store = await openStudentStore(tutorId);
-          const [report, students] = await Promise.all([
+          const today = createWallClock(profile.timezone).dateAt(Date.now());
+          const [report, students, outstanding] = await Promise.all([
             store.readMonthlyFinancialReport(request.month),
             store.list(),
+            store.readOutstandingBalances(today),
           ]);
           if (active)
             setResult({
               month: request.month,
               report,
+              today,
+              outstanding,
               names: new Map(students.map((student) => [student.id, student.fullName])),
             });
         } catch {
@@ -56,7 +65,7 @@ export default function FinanceReportScreen() {
       return () => {
         active = false;
       };
-    }, [request, tutorId]),
+    }, [request, tutorId, profile.timezone]),
   );
   const totals = result
     ? ([
@@ -117,6 +126,24 @@ export default function FinanceReportScreen() {
           >
             {result.month} summary
           </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              try {
+                downloadLocalFile(
+                  'tutorflow-finances-' + result.month + '.csv',
+                  monthlyFinanceCsv(result.month, result.report, result.names),
+                  'text/csv;charset=utf-8',
+                );
+              } catch {
+                setError('Could not download this report.');
+              }
+            }}
+            className="min-h-12 self-start justify-center rounded-xl border px-3"
+            style={card}
+          >
+            <Text style={{ color: palette.accent }}>Download monthly CSV</Text>
+          </Pressable>
           <View className="flex-row flex-wrap gap-3">
             {totals.map(([label, amount]) => (
               <View key={label} className="rounded-xl border p-4 gap-1" style={card}>
@@ -158,6 +185,35 @@ export default function FinanceReportScreen() {
                 {item.category} · {money(item.amountMinor)}
               </Text>
             ))}
+          </View>
+          <View className="rounded-xl border gap-3 p-4" style={card}>
+            <Text
+              accessibilityRole="header"
+              className="font-semibold text-lg"
+              style={{ color: palette.text }}
+            >
+              Outstanding balances
+            </Text>
+            <Text style={{ color: palette.secondary }}>
+              Issued invoices only, checked on {result.today}. This section is not filtered by the
+              report month.
+            </Text>
+            {result.outstanding.length ? (
+              result.outstanding.map((item) => (
+                <View key={item.studentId} className="gap-1">
+                  <Text style={{ color: palette.text }}>
+                    {result.names.get(item.studentId) ?? 'Former student'} ·{' '}
+                    {money(item.totalMinor)}
+                  </Text>
+                  <Text style={{ color: palette.secondary }}>
+                    {money(item.overdueMinor)} overdue · {money(item.dueMinor)} due today ·{' '}
+                    {money(item.upcomingMinor)} upcoming
+                  </Text>
+                </View>
+              ))
+            ) : (
+              <Text style={{ color: palette.secondary }}>No outstanding issued invoices.</Text>
+            )}
           </View>
         </>
       )}

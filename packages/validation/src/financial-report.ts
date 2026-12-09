@@ -1,3 +1,4 @@
+import { encodeBillingCsv } from './billing-export.ts';
 import { expenseCategories, type ExpenseEvent } from './expenses.ts';
 import type { LedgerEvent } from './payment-ledger.ts';
 
@@ -62,4 +63,61 @@ export function monthlyFinancialReport(
       amountMinor: exact(amount),
     })),
   };
+}
+
+export function outstandingByStudent(
+  rows: readonly { studentId: string; dueStatus: string; balanceMinor: number }[],
+) {
+  const totals = new Map<string, { overdue: bigint; due: bigint; upcoming: bigint }>();
+  for (const row of rows) {
+    if (!Number.isSafeInteger(row.balanceMinor) || row.balanceMinor < 0)
+      throw new RangeError('Invalid invoice balance.');
+    if (!row.balanceMinor) continue;
+    const value = totals.get(row.studentId) ?? { overdue: 0n, due: 0n, upcoming: 0n };
+    if (row.dueStatus === 'overdue' || row.dueStatus === 'due' || row.dueStatus === 'upcoming')
+      value[row.dueStatus] += BigInt(row.balanceMinor);
+    else throw new Error('An open invoice has an unknown due status.');
+    totals.set(row.studentId, value);
+  }
+  return [...totals]
+    .map(([studentId, { overdue, due, upcoming }]) => ({
+      studentId,
+      overdueMinor: exact(overdue),
+      dueMinor: exact(due),
+      upcomingMinor: exact(upcoming),
+      totalMinor: exact(overdue + due + upcoming),
+    }))
+    .sort(
+      (a, b) =>
+        b.overdueMinor - a.overdueMinor ||
+        b.totalMinor - a.totalMinor ||
+        a.studentId.localeCompare(b.studentId),
+    );
+}
+
+export function monthlyFinanceCsv(
+  month: string,
+  report: ReturnType<typeof monthlyFinancialReport>,
+  names: ReadonlyMap<string, string>,
+) {
+  if (!validFinancialMonth(month)) throw new RangeError('Choose a valid report month.');
+  // Numeric cells preserve signed net totals. Text cells, including student names,
+  // always go through spreadsheet formula protection.
+  const rows: (string | number)[][] = [
+    ['Month', 'Category', 'Label', 'Currency', 'Amount (minor units)'],
+    [month, 'Summary', 'Payments received', 'BDT', report.incomeMinor],
+    [month, 'Summary', 'Expenses recorded', 'BDT', report.expenseMinor],
+    [month, 'Summary', 'Net received', 'BDT', report.netMinor],
+  ];
+  for (const item of report.students)
+    rows.push([
+      month,
+      'Payment by student',
+      names.get(item.studentId) ?? 'Former student',
+      'BDT',
+      item.amountMinor,
+    ]);
+  for (const item of report.categories)
+    rows.push([month, 'Expense category', item.category, 'BDT', item.amountMinor]);
+  return encodeBillingCsv(rows);
 }

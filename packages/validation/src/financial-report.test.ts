@@ -1,5 +1,9 @@
 import { expect, it } from 'vitest';
-import { monthlyFinancialReport } from './financial-report.ts';
+import {
+  monthlyFinancialReport,
+  monthlyFinanceCsv,
+  outstandingByStudent,
+} from './financial-report.ts';
 import type { LedgerEvent } from './payment-ledger.ts';
 import type { ExpenseEvent } from './expenses.ts';
 
@@ -87,4 +91,24 @@ it('applies correction to its original month without touching another student wi
 it('keeps a negative net and rejects invalid month input', () => {
   expect(monthlyFinancialReport('2026-12', [], [expense]).netMinor).toBe(-1000);
   expect(() => monthlyFinancialReport('2026-13', [], [])).toThrow();
+});
+
+it('separates overdue, due today and upcoming issued balances', () => {
+  expect(
+    outstandingByStudent([
+      { studentId: 'a', dueStatus: 'overdue', balanceMinor: 300 },
+      { studentId: 'a', dueStatus: 'due', balanceMinor: 200 },
+      { studentId: 'a', dueStatus: 'upcoming', balanceMinor: 100 },
+      { studentId: 'b', dueStatus: 'settled', balanceMinor: 0 },
+    ]),
+  ).toEqual([
+    { studentId: 'a', overdueMinor: 300, dueMinor: 200, upcomingMinor: 100, totalMinor: 600 },
+  ]);
+});
+
+it('protects user-controlled spreadsheet names and preserves negative net totals', () => {
+  const report = monthlyFinancialReport('2026-12', [{ ...payment, amountMinor: 50 }], [expense]);
+  const csv = monthlyFinanceCsv('2026-12', report, new Map([['a', '  =1+1']]));
+  expect(csv).toContain('"' + "'" + '  =1+1"');
+  expect(csv).toContain('"Net received","BDT",-950');
 });

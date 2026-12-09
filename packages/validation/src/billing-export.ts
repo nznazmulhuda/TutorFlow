@@ -43,6 +43,16 @@ function csvCell(value: string) {
   return '"' + safe.replaceAll('"', '""') + '"';
 }
 
+export function encodeBillingCsv(rows: readonly (readonly (string | number)[])[]) {
+  return (
+    rows
+      .map((row) =>
+        row.map((cell) => (typeof cell === 'number' ? String(cell) : csvCell(cell))).join(','),
+      )
+      .join('\r\n') + '\r\n'
+  );
+}
+
 export function studentBillingCsv(
   student: { id: string; name: string },
   invoices: readonly ExportInvoice[],
@@ -154,5 +164,5 @@ export function studentBillingCsv(
       ]);
     }
   }
-  return rows.map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  return encodeBillingCsv(rows);
 }
