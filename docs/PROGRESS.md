@@ -93,3 +93,5 @@
 - This checkout's API origin is loopback. Physical-device sign-in/profile needs an authorized reachable HTTPS dev API, or a connected device with ADB reverse and a test configuration that permits loopback HTTP. No production deployment or Android APK has been made yet.
 
 - Android's optional device app lock uses Android authentication when returning from the background; it does not encrypt the application database. Finance PDF export uses the local print engine and share sheet. Reminder reconciliation also runs after saved student, schedule, attendance, invoice and ledger changes. Native share, biometric and notification interactions still require testing on a phone.
+
+- Android can now retry the existing student/guardian sync when connectivity returns or the app comes forward. It uses Expo Network and AppState and is disabled unless the environment explicitly opts in. No live flags were changed. Headless background sync, remote push, and on-phone acceptance remain separate.
