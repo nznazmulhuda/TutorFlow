@@ -234,3 +234,14 @@ discard local data and shows a paused status. A hosted proxy and transaction
 timeout can impose stricter practical limits; the maximum has not been
 characterized on live Neon or Android. Beyond the cap, automatic resume
 needs a staged transaction rather than slicing dependent mutations.
+
+### Manual sync and status
+
+More → Cloud sync → Sync now runs only the enabled domains. Students and
+guardians run first; scheduling then billing follow their dependencies.
+Each academic stream can continue independently if scheduling fails. Store
+guards join an already-running sync per database. Losing the workspace
+session aborts the manual operation before subsequent domains. Individual
+results distinguish a conflict, an oversized batch, authentication,
+unavailable backend and a blocked dependency without exposing record details.
+Disabled or offline builds do not start a manual cloud request.

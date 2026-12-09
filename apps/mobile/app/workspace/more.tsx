@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { openStudentStore } from '../../src/students/store';
 import type { PendingChanges } from '../../src/sync/pending-changes';
+import { WorkspaceSyncSettings } from '../../src/sync/workspace-sync-settings';
 import { BackgroundSyncSettings } from '../../src/sync/background-settings';
 import { DeviceLockSettings } from '../../src/device/workspace-lock';
 import { ReminderSettings } from '../../src/reminders/settings';
@@ -57,6 +58,7 @@ export default function WorkspaceMore() {
     <WorkspacePage title="More">
       <DeviceLockSettings />
       <ReminderSettings />
+      <WorkspaceSyncSettings />
       <BackgroundSyncSettings />
       <Link href="/workspace/finance-report" asChild>
         <Pressable accessibilityRole="link" className="min-h-12 justify-center self-start">

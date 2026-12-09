@@ -8,14 +8,12 @@ import { createAcademicTransport } from './academic-transport';
 import { observeConnectivity } from './connectivity';
 import { createSyncTransport, retryDelay, SyncRequestError } from './transport';
 
-const baseEnabled = process.env.EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED === '1';
-const academicEnabled =
-  baseEnabled && process.env.EXPO_PUBLIC_TUTORFLOW_ACADEMIC_SYNC_ENABLED === '1';
-const schedulingEnabled =
-  baseEnabled && process.env.EXPO_PUBLIC_TUTORFLOW_SCHEDULING_SYNC_ENABLED === '1';
-const billingEnabled =
-  schedulingEnabled && process.env.EXPO_PUBLIC_TUTORFLOW_BILLING_SYNC_ENABLED === '1';
-const origin = process.env.EXPO_PUBLIC_TUTORFLOW_API_ORIGIN;
+import {
+  academicEnabled,
+  billingEnabled,
+  schedulingEnabled,
+  origin,
+} from './workspace-sync-config';
 
 export function AcademicSyncSession() {
   return academicEnabled ? <WorkspaceDomainSync domain="academics" /> : null;

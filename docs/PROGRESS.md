@@ -177,3 +177,9 @@
 - Added shared 750-row and 4 MiB atomic request limits; the app keeps local changes on oversized requests.
 - Isolated fixtures accept more than 250 records and reject a late invalid expense without partial commit.
 - Hosted timeout tuning, above-limit staged replay and real-phone verification remain open.
+
+### Manual workspace sync (local dev)
+
+- More now has Sync now for all enabled domains, showing the result per domain and whether changes remain local.
+- Tests cover ordering, dependent and independent failures, and aborting when the user session changes.
+- Cloud flags remain off by default; hosted and physical Android testing are still pending.

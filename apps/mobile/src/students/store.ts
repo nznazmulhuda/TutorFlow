@@ -309,7 +309,11 @@ function createStudentStore(name: string) {
     },
     async synchronizeScheduling(parent: SyncTransport, child: SyncTransport) {
       await this.synchronize(parent);
-      await schedules().synchronize(child);
+      await this.synchronizeScheduleRecords(child);
+    },
+    synchronizeScheduleRecords(transport: SyncTransport) {
+      ensureWritable();
+      return schedules().synchronize(transport);
     },
     onBillingChange(callback: () => void) {
       billingChanges.add(callback);
@@ -325,7 +329,22 @@ function createStudentStore(name: string) {
       child: SyncTransport,
     ) {
       await this.synchronizeScheduling(parent, scheduling);
-      await billing().synchronize(child);
+      await this.synchronizeBillingRecords(child);
+    },
+    synchronizeBillingRecords(transport: SyncTransport) {
+      ensureWritable();
+      return billing().synchronize(transport);
+    },
+    synchronizeAcademicRecords(collection: AcademicCollection, transport: SyncTransport) {
+      ensureWritable();
+      switch (collection) {
+        case 'local_homework':
+          return homework().synchronize(transport);
+        case 'local_syllabus':
+          return syllabus().synchronize(transport);
+        case 'local_exams':
+          return exams().synchronize(transport);
+      }
     },
     onAcademicChange(callback: () => void) {
       academicChanges.add(callback);
@@ -339,9 +358,8 @@ function createStudentStore(name: string) {
     ) {
       // The server checks academic rows against their owning student's parent record.
       await this.synchronize(parent);
-      await homework().synchronize(transportFor('local_homework'));
-      await syllabus().synchronize(transportFor('local_syllabus'));
-      await exams().synchronize(transportFor('local_exams'));
+      for (const collection of ['local_homework', 'local_syllabus', 'local_exams'] as const)
+        await this.synchronizeAcademicRecords(collection, transportFor(collection));
     },
     onStorageIssue(listener: (message: string) => void) {
       listeners.add(listener);
