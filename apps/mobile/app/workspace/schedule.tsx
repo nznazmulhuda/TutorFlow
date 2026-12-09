@@ -1,3 +1,4 @@
+import { confirmLocalSave } from '../../src/device/save-feedback';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
@@ -289,6 +290,7 @@ export default function ScheduleScreen() {
                             values,
                             startsAt,
                           );
+                          confirmLocalSave();
                           setHistory((previous) =>
                             [saved, ...previous].sort((a, b) => b.startsAt - a.startsAt),
                           );
@@ -303,6 +305,7 @@ export default function ScheduleScreen() {
                         onSave={async (values) => {
                           const store = await openStudentStore(tutorId);
                           const saved = await store.moveSchedule(rule.id, originalDate, values);
+                          confirmLocalSave();
                           setReplacements((previous) => [...previous, saved]);
                         }}
                       />

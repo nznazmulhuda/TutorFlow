@@ -1,3 +1,4 @@
+import { confirmLocalSave } from '../../src/device/save-feedback';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -232,7 +233,7 @@ function StudentBilling({
               paymentId={form.kind === 'reversal' ? form.paymentId : undefined}
               close={() => setForm(undefined)}
               save={async (entry) => {
-                await store.appendPayment(entry);
+                if (await store.appendPayment(entry)) confirmLocalSave();
                 await refresh(
                   entry.kind === 'payment' ? 'Payment record saved.' : 'Reversal saved.',
                 );
