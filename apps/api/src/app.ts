@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { TutorProfileRepository } from './db/profile.ts';
+import { parseBrowserOrigin } from './routes/profile-cors.ts';
 import { registerTutorProfile } from './routes/tutor-profile.ts';
 
 export type VerifyIdToken = (token: string) => Promise<{ uid: string; emailVerified?: boolean }>;
@@ -22,9 +23,11 @@ function errorCode(error: unknown) {
 export function createServer({
   verifyIdToken,
   profiles,
+  browserOrigin,
 }: {
   verifyIdToken?: VerifyIdToken;
   profiles?: TutorProfileRepository;
+  browserOrigin?: string;
 } = {}) {
   const server = Fastify({ logger: false, bodyLimit: 64 * 1024 });
 
@@ -62,7 +65,7 @@ export function createServer({
     const identity = await authenticate(request, reply);
     return identity ? { uid: identity.uid } : reply;
   });
-  registerTutorProfile(server, authenticate, profiles);
+  registerTutorProfile(server, authenticate, profiles, parseBrowserOrigin(browserOrigin));
 
   return server;
 }

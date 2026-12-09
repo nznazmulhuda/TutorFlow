@@ -72,3 +72,5 @@ Test on actual or cloud-hosted native environments:
 Do not mark tests as passed unless they have actually executed successfully.
 
 Clearly distinguish passed, failed, skipped, and blocked tests.
+
+`pnpm test:web:profile` exports a separate browser build using synthetic public configuration in an isolated Metro temporary directory. Playwright intercepts the synthetic Firebase and profile requests; unmatched external requests are blocked. The fixture build must not be deployed. This checks the browser workflow, not Firebase or Neon availability.

@@ -11,3 +11,5 @@ test-results/
 *.tsbuildinfo
 *.local.json
 .DS_Store
+
+apps/mobile/dist-profile-fixture/

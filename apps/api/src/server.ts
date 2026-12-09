@@ -9,6 +9,7 @@ const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
 const databaseUrl = process.env.DATABASE_URL?.trim();
 const db = projectId && databaseUrl ? openCloudDatabase(databaseUrl) : undefined;
 const server = createServer({
+  browserOrigin: process.env.BROWSER_ORIGIN,
   profiles: db ? tutorProfileRepository((query) => db.execute(query)) : undefined,
   verifyIdToken: projectId ? firebaseTokenVerifier(projectId) : undefined,
 });

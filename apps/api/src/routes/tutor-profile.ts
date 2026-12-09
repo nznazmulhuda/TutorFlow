@@ -1,5 +1,6 @@
 import { tutorProfileInput } from '@tutorflow/validation';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { createProfileCors } from './profile-cors.ts';
 import type { TutorProfileRepository } from '../db/profile.ts';
 
 type Authenticate = (
@@ -11,8 +12,16 @@ export function registerTutorProfile(
   server: FastifyInstance,
   authenticate: Authenticate,
   profiles?: TutorProfileRepository,
+  browserOrigin?: string,
 ) {
+  const applyCors = createProfileCors(browserOrigin);
+  server.options('/api/v1/users/me', (request, reply) => {
+    applyCors(request, reply);
+    return reply;
+  });
+
   async function requireTutor(request: FastifyRequest, reply: FastifyReply) {
+    if (!applyCors(request, reply)) return null;
     const identity = await authenticate(request, reply);
     if (!identity) return null;
     if (!identity.emailVerified) {

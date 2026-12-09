@@ -37,3 +37,4 @@ jobs:
       - run: pnpm --filter @tutorflow/mobile build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:web
+      - run: pnpm test:web:profile

@@ -3,6 +3,8 @@ import type { User } from 'firebase/auth';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { openWebAuth } from './web-session';
+import { fieldClass, MainButton, TextAction } from './auth-controls';
+import { TutorProfileScreen } from './tutor-profile-screen';
 
 type Mode = 'sign-in' | 'register' | 'reset';
 type Session = ReturnType<typeof openWebAuth>;
@@ -46,40 +48,6 @@ function readableError(error: unknown) {
     }
   }
   return 'Could not finish. Please try again.';
-}
-
-function MainButton({
-  label,
-  disabled = false,
-  onPress,
-}: {
-  label: string;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      className={`min-h-12 items-center justify-center rounded-xl px-4 ${disabled ? 'bg-flow-muted' : 'bg-flow-primary active:opacity-80'}`}
-      onPress={onPress}
-    >
-      <Text
-        className={`text-base font-semibold ${disabled ? 'text-flow-secondary' : 'text-flow-bg'}`}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function TextAction({ label, onPress }: { label: string; onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} className="min-h-12 justify-center">
-      <Text className="text-sm font-semibold text-flow-primary">{label}</Text>
-    </Pressable>
-  );
 }
 
 export function SignInScreen() {
@@ -151,8 +119,9 @@ export function SignInScreen() {
     });
   };
 
-  const fieldClass =
-    'min-h-12 w-full rounded-xl border border-flow-line bg-flow-raised px-4 text-base text-flow-text';
+  if (!loading && auth && user && verified) {
+    return <TutorProfileScreen key={user.uid} user={user} signOut={auth.signOut} />;
+  }
 
   return (
     <ScrollView
@@ -165,13 +134,11 @@ export function SignInScreen() {
           accessibilityRole="header"
           className="text-3xl font-bold tracking-tight text-flow-text"
         >
-          {user ? (verified ? 'Email verified' : 'Verify your email') : title}
+          {user ? 'Verify your email' : title}
         </Text>
         <Text className="mb-7 mt-2 text-base leading-6 text-flow-secondary">
           {user
-            ? verified
-              ? 'Your session is active. The tutoring workspace is not available in this preview yet.'
-              : 'Send a verification link to your account email, then come back here to continue.'
+            ? 'Send a verification link to your account email, then come back here to continue.'
             : description}
         </Text>
         {loading && (

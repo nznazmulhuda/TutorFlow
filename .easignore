@@ -2,6 +2,7 @@ node_modules/
 .expo/
 .turbo/
 dist/
+dist-profile-fixture/
 coverage/
 playwright-report/
 test-results/
