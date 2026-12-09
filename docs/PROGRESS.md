@@ -165,3 +165,9 @@
 - Academic queues honor both count and UTF-8 byte caps and replay independent records sequentially.
 - A two-client synthetic test lost the second response and recovered all 261 queued records exactly once.
 - Large scheduling/financial aggregates, explicit conflict resolution, and native/live QA remain open.
+
+### Sign-out and offline records (local dev)
+
+- Sign-out checks pending changes across Students/Guardians, Schedule, Billing, Homework, Syllabus and Exams.
+- An unreadable store or timeout gives an explicit unknown status, not a false success.
+- Users can stay signed in or sign out without clearing local records. Reopening the signed-out workspace requires online sign-in to the same account.

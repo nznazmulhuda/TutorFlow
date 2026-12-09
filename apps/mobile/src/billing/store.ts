@@ -1,3 +1,4 @@
+import { hasUnsyncedChanges } from '@nozbe/watermelondb/sync';
 import { appSchema, Database, Model, Q, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
 import { auditedStoreSync } from '../sync/audited-store';
@@ -204,6 +205,10 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
   }
   const audited = auditedStoreSync(db);
   return {
+    hasPendingChanges() {
+      if (issue) throw new Error(issue);
+      return hasUnsyncedChanges({ database: db });
+    },
     synchronize(transport: SyncTransport) {
       if (issue) throw new Error(issue);
       return audited.synchronize(transport);

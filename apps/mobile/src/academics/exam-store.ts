@@ -1,3 +1,4 @@
+import { hasUnsyncedChanges } from '@nozbe/watermelondb/sync';
 import { localAcademicSync } from '../sync/academic-store';
 import { appSchema, Database, Model, Q, tableSchema } from '@nozbe/watermelondb';
 import { workspaceAdapter } from '../db/workspace-adapter';
@@ -40,6 +41,7 @@ export function createExamStore(name: string, fail: (message: string) => void) {
   const records = db.get<ExamRecord>(table.name);
   return {
     synchronize: localAcademicSync(db),
+    hasPendingChanges: () => hasUnsyncedChanges({ database: db }),
     async list(studentId: string) {
       const rows = await records.query(Q.where('student_id', studentId)).fetch();
       return rows

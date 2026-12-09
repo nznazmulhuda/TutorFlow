@@ -8,7 +8,8 @@ import {
 import { withWorkspaceLease } from '../db/workspace-lease';
 import { Database, Model, Q, appSchema, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
-import { synchronize } from '@nozbe/watermelondb/sync';
+import { hasUnsyncedChanges, synchronize } from '@nozbe/watermelondb/sync';
+import { readPendingChanges } from '../sync/pending-changes';
 import type { SyncTransport } from '../sync/transport';
 import { createScheduleStore } from '../scheduling/store';
 import { createExamStore } from '../academics/exam-store';
@@ -276,6 +277,18 @@ function createStudentStore(name: string) {
   }
 
   return {
+    async pendingSyncStatus() {
+      if (issue) return 'unknown' as const;
+      const status = await readPendingChanges([
+        () => hasUnsyncedChanges({ database: db }),
+        () => schedules().hasPendingChanges(),
+        () => billing().hasPendingChanges(),
+        () => homework().hasPendingChanges(),
+        () => syllabus().hasPendingChanges(),
+        () => exams().hasPendingChanges(),
+      ]);
+      return issue && status !== 'pending' ? ('unknown' as const) : status;
+    },
     synchronize(transport: SyncTransport) {
       ensureWritable();
       if (activeSync) return activeSync;

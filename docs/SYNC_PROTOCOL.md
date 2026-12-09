@@ -206,3 +206,20 @@ idempotency. Pull accepts all validated records rather than reusing the
 push row cap. A 261-record fixture tests a lost second acknowledgement and a
 complete peer pull. Scheduling and billing still use atomic aggregate
 pushes and must not be split at arbitrary row boundaries.
+
+### Sign-out safety
+
+The workspace reads Watermelon's pending-change flags for the six local
+databases, including tombstones. The read does not sync or mutate records;
+timeouts and storage errors are shown as an unknown status. Signing out
+clears the session, account reminder registrations and cached access profile,
+but does not reset the databases. Use the same account with connectivity to
+re-enter the workspace. This does not make device erasure or app uninstall a
+safe backup strategy.
+
+The implemented scope covers the six local databases above. The original
+spec separately names devices, subjects/groups and push tokens, which have
+not been established as independently synced collections in this build.
+Device reminder preferences are not part of the data sync. Broader queue,
+manual conflict reconciliation, profile lifecycle and real Android/hosted
+Neon QA are distinct deployment gates.
