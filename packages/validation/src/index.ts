@@ -54,3 +54,4 @@ export {
 } from './scheduling.ts';
 export type { ClassOccurrence, ReplacementInput, WeeklySchedule } from './scheduling.ts';
 export * from './attendance.ts';
+export * from './billing.ts';
