@@ -1,3 +1,4 @@
+import { studentStatuses } from '@tutorflow/validation';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -13,12 +14,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
-export const studentStatus = pgEnum('student_status', [
-  'active',
-  'paused',
-  'archived',
-  'discontinued',
-]);
+export const studentStatus = pgEnum('student_status', studentStatuses);
 
 export const users = pgTable('users', {
   id: text('id').primaryKey(), // UID from the verified Firebase token.
