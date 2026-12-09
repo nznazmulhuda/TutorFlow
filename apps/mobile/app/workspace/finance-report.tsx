@@ -8,6 +8,7 @@ import {
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
+import { printFinanceReport } from '../../src/billing/finance-print';
 import { downloadLocalFile } from '../../src/billing/receipt';
 import { openStudentStore } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
@@ -143,6 +144,21 @@ export default function FinanceReportScreen() {
             style={card}
           >
             <Text style={{ color: palette.accent }}>Download monthly CSV</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              try {
+                setError('');
+                printFinanceReport(result);
+              } catch {
+                setError('Could not open the browser print dialog.');
+              }
+            }}
+            className="min-h-12 self-start justify-center rounded-xl border px-3"
+            style={card}
+          >
+            <Text style={{ color: palette.accent }}>Print / Save as PDF</Text>
           </Pressable>
           <View className="flex-row flex-wrap gap-3">
             {totals.map(([label, amount]) => (
