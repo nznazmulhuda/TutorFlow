@@ -3,6 +3,7 @@ import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrat
 import { synchronize } from '@nozbe/watermelondb/sync';
 import type { SyncTransport } from '../sync/transport';
 import { createScheduleStore } from '../scheduling/store';
+import { createSyllabusStore } from '../academics/syllabus-store';
 import { createHomeworkStore } from '../academics/homework-store';
 import { createBillingStore } from '../billing/store';
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
@@ -20,6 +21,8 @@ import {
   type LedgerCommand,
   type ReplacementInput,
   type StudentCreate,
+  type SyllabusInput,
+  type SyllabusStatus,
   type WeeklySchedule,
 } from '@tutorflow/validation';
 
@@ -223,6 +226,11 @@ function createStudentStore(name: string) {
     return (homeworkStore ??= createHomeworkStore(name, fail));
   }
 
+  let syllabusStore: ReturnType<typeof createSyllabusStore> | undefined;
+  function syllabus() {
+    return (syllabusStore ??= createSyllabusStore(name, fail));
+  }
+
   async function requireEditable(studentId: string) {
     ensureWritable();
     const student = await records.find(studentId);
@@ -256,6 +264,27 @@ function createStudentStore(name: string) {
       return () => {
         listeners.delete(listener);
       };
+    },
+    async listSyllabus(studentId: string) {
+      await records.find(studentId);
+      return syllabus().list(studentId);
+    },
+    async addSyllabusTopic(input: SyllabusInput) {
+      return db.write(async () => {
+        await requireEditable(input.studentId);
+        await syllabus().add(input);
+      });
+    },
+    async updateSyllabusStatus(
+      studentId: string,
+      id: string,
+      expected: SyllabusStatus,
+      target: SyllabusStatus,
+    ) {
+      return db.write(async () => {
+        await requireEditable(studentId);
+        await syllabus().updateStatus(studentId, id, expected, target);
+      });
     },
     async listHomework(studentId: string) {
       await records.find(studentId);

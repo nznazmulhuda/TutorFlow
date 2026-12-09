@@ -60,3 +60,4 @@ export * from './billing-export.ts';
 export * from './expenses.ts';
 export * from './dashboard.ts';
 export * from './homework.ts';
+export * from './syllabus.ts';

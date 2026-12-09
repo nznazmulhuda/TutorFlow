@@ -28,6 +28,7 @@ function WorkspaceTabs() {
       <Tabs.Screen name="schedule" options={{ title: 'Schedule', tabBarIcon: () => null }} />
       <Tabs.Screen name="payments" options={{ title: 'Payments', tabBarIcon: () => null }} />
       <Tabs.Screen name="homework" options={{ href: null }} />
+      <Tabs.Screen name="syllabus" options={{ href: null }} />
       <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: () => null }} />
     </Tabs>
   );
