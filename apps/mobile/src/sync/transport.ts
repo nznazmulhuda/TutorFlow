@@ -29,7 +29,13 @@ export function createSyncTransport(
   if (!origin) return null;
 
   async function send(path: string, method: 'GET' | 'POST', body?: string) {
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
+    // Android's AbortSignal polyfill may not include static any()/timeout().
+    checkAborted(signal);
+    const requestController = new AbortController();
+    const cancel = () => requestController.abort();
+    signal.addEventListener('abort', cancel, { once: true });
+    const timer = setTimeout(cancel, 15_000);
+    const deadline = requestController.signal;
     const attempt = async (refresh: boolean) => {
       checkAborted(deadline);
       const value = await token(refresh);
@@ -47,10 +53,15 @@ export function createSyncTransport(
         body,
       });
     };
-    const first = await attempt(false);
-    const response = first.status === 401 ? await attempt(true) : first;
-    if (!response.ok) throw new SyncRequestError(response.status, 'Sync request failed');
-    return response;
+    try {
+      const first = await attempt(false);
+      const response = first.status === 401 ? await attempt(true) : first;
+      if (!response.ok) throw new SyncRequestError(response.status, 'Sync request failed');
+      return method === 'GET' ? await response.json() : null;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+    }
   }
 
   return {
@@ -61,7 +72,7 @@ export function createSyncTransport(
       });
       if (migration) query.set('migration', JSON.stringify(migration));
       const response = await send('/api/v1/sync/pull?' + query.toString(), 'GET');
-      const parsed = syncPullOutput.safeParse(await response.json());
+      const parsed = syncPullOutput.safeParse(response);
       if (!parsed.success || (lastPulledAt && parsed.data.timestamp < lastPulledAt)) {
         throw new SyncRequestError(422, 'Invalid sync response');
       }

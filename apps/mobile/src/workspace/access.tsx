@@ -7,6 +7,7 @@ import {
   ProfileServiceError,
 } from '../auth/profile-client';
 import { openAppAuth } from '../auth/session';
+import { setBackgroundSyncEnabled } from '../sync/background';
 import { clearLocalReminders } from '../reminders/service';
 import { checkAborted } from './abort';
 import { clearSavedProfile, getSavedProfile, saveVerifiedProfile } from './offline-profile';
@@ -105,6 +106,7 @@ export function useWorkspaceAccess(retry: number): Access {
               return user.getIdToken(refresh);
             },
             async signOut() {
+              await setBackgroundSyncEnabled(user.uid, false).catch(() => {});
               await session.signOut();
               await clearLocalReminders(user.uid).catch(() => {});
               await clearSavedProfile(session.projectId, user.uid).catch(() => {});

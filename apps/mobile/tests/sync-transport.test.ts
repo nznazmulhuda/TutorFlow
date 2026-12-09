@@ -38,3 +38,16 @@ test('bounds retries and does not retry authorization or malformed-input errors'
   expect(retryDelay(4, new Error('network'))).toBeNull();
   expect(retryDelay(1, new SyncRequestError(403, 'forbidden'))).toBeNull();
 });
+
+test('aborts a native-compatible sync before requesting a token', async () => {
+  const abort = new AbortController();
+  abort.abort();
+  const token = jest.fn();
+  const request = jest.fn();
+  const sync = createSyncTransport(origin, token, abort.signal, request)!;
+  await expect(
+    sync.pullChanges({ lastPulledAt: undefined, schemaVersion: 2, migration: null }),
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  expect(token).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+});

@@ -24,6 +24,18 @@ export function openAppAuth() {
 
   return {
     projectId: app.options.projectId ?? '',
+    async getVerifiedUser() {
+      await auth.authStateReady();
+      const user = auth.currentUser;
+      if (!user?.emailVerified) return null;
+      return {
+        uid: user.uid,
+        async getIdToken(forceRefresh?: boolean) {
+          if (auth.currentUser !== user) throw new Error('The active account changed.');
+          return user.getIdToken(forceRefresh);
+        },
+      };
+    },
     subscribe: (listener: (user: User | null) => void) => onIdTokenChanged(auth, listener),
     async signIn(email: string, password: string, rememberOnDevice: boolean) {
       await setPersistence(auth, rememberOnDevice ? savedPersistence() : temporaryPersistence);

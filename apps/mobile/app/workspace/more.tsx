@@ -1,6 +1,7 @@
 import { Link } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { BackgroundSyncSettings } from '../../src/sync/background-settings';
 import { DeviceLockSettings } from '../../src/device/workspace-lock';
 import { ReminderSettings } from '../../src/reminders/settings';
 import { useWorkspace } from '../../src/workspace/access';
@@ -30,6 +31,7 @@ export default function WorkspaceMore() {
     <WorkspacePage title="More">
       <DeviceLockSettings />
       <ReminderSettings />
+      <BackgroundSyncSettings />
       <Link href="/workspace/finance-report" asChild>
         <Pressable accessibilityRole="link" className="min-h-12 justify-center self-start">
           <Text className="text-base font-semibold" style={{ color: palette.accent }}>
