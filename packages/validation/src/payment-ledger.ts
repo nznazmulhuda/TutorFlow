@@ -32,6 +32,13 @@ export const ledgerCommand = z.discriminatedUnion('kind', [
   }),
   z.strictObject({
     ...base,
+    kind: z.literal('advance-allocation'),
+    paymentId: key,
+    invoiceKey: z.string().min(1).max(210),
+    amountMinor: positiveMinor,
+  }),
+  z.strictObject({
+    ...base,
     kind: z.literal('adjustment'),
     invoiceKey: z.string().min(1).max(210),
     adjustmentType: z.enum(adjustmentTypes),
@@ -61,7 +68,8 @@ export function ledgerStatement(
   );
   const allocated = new Map<string, bigint>();
   const adjustments = new Map<string, bigint>();
-  let unallocated = 0n;
+  type Payment = Extract<LedgerEvent, { kind: 'payment' }>;
+  const sources = new Map<string, { payment: Payment; remaining: bigint }>();
   for (const event of scoped) {
     if (event.kind === 'adjustment') {
       const difference = BigInt(event.amountMinor) * (event.adjustmentType === 'debit' ? 1n : -1n);
@@ -75,10 +83,33 @@ export function ledgerStatement(
       allocated.set(item.invoiceKey, (allocated.get(item.invoiceKey) ?? 0n) + amount);
       distributed += amount;
     }
-    unallocated += BigInt(event.amountMinor) - distributed;
+    sources.set(event.id, { payment: event, remaining: BigInt(event.amountMinor) - distributed });
   }
+  // The original payment and later allocations are replayed separately. Reversing
+  // the source skips its original and later allocations without erasing the audit trail.
+  for (const event of scoped) {
+    if (event.kind !== 'advance-allocation') continue;
+    const source = sources.get(event.paymentId);
+    if (!source) continue;
+    const amount = BigInt(event.amountMinor);
+    source.remaining -= amount;
+    allocated.set(event.invoiceKey, (allocated.get(event.invoiceKey) ?? 0n) + amount);
+  }
+  const available = [...sources.values()]
+    .map(({ payment, remaining }) => ({
+      paymentId: payment.id,
+      on: payment.on,
+      method: payment.method,
+      remainingMinor: exactAmount(remaining),
+    }))
+    .filter(({ remainingMinor }) => remainingMinor > 0);
+  const unallocated = available.reduce(
+    (total, source) => total + BigInt(source.remainingMinor),
+    0n,
+  );
   return {
     advanceMinor: exactAmount(unallocated),
+    advanceSources: available,
     invoices: invoices
       .filter((invoice) => invoice.studentId === studentId)
       .map((invoice) => {
@@ -123,7 +154,9 @@ export function nextLedgerEvent(
     event.allocations.sort((a, b) =>
       a.invoiceKey < b.invoiceKey ? -1 : a.invoiceKey > b.invoiceKey ? 1 : 0,
     );
-  const prior = events.find((entry) => entry.id === event.id);
+  const prior = events.find(
+    (entry) => entry.id === event.id && entry.studentId === event.studentId,
+  );
   if (prior) {
     if (JSON.stringify(prior) !== JSON.stringify(event))
       throw new Error('This request already has a different ledger entry.');
@@ -135,6 +168,13 @@ export function nextLedgerEvent(
       (entry) => entry.id === event.paymentId && entry.kind === 'payment',
     );
     if (!target) throw new Error('Payment is not available for this student.');
+    const lastAllocation = studentEvents.find(
+      (entry) =>
+        entry.kind === 'advance-allocation' &&
+        entry.paymentId === event.paymentId &&
+        entry.on > event.on,
+    );
+    if (lastAllocation) throw new Error('Reversal cannot predate an allocation from this payment.');
     if (event.on < target.on) throw new Error('Reversal cannot be dated before the payment.');
     if (
       studentEvents.some(
@@ -146,6 +186,18 @@ export function nextLedgerEvent(
     return event;
   }
   const current = ledgerStatement(event.studentId, invoices, studentEvents, event.on);
+  if (event.kind === 'advance-allocation') {
+    const source = current.advanceSources.find((row) => row.paymentId === event.paymentId);
+    if (!source) throw new Error('This payment has no available advance for this student.');
+    if (event.on < source.on) throw new Error('Allocation cannot be dated before the payment.');
+    const invoice = current.invoices.find((row) => row.key === event.invoiceKey);
+    if (!invoice) throw new Error('Invoice is not available for this student.');
+    if (event.amountMinor > source.remainingMinor)
+      throw new Error('Amount exceeds this payment’s available advance.');
+    if (event.amountMinor > invoice.balanceMinor)
+      throw new Error('Amount exceeds the outstanding invoice balance.');
+    return event;
+  }
   if (event.kind === 'adjustment') {
     const invoice = current.invoices.find((row) => row.key === event.invoiceKey);
     if (!invoice) throw new Error('Invoice is not available for this student.');

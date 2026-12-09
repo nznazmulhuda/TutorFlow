@@ -154,3 +154,58 @@ test('a full waiver is not shown as a cash payment', () => {
     ledgerStatement(invoice.studentId, [invoice], [event], '2026-12-03').invoices[0],
   ).toMatchObject({ paymentStatus: 'waived', dueStatus: 'settled', paidMinor: 0, balanceMinor: 0 });
 });
+
+test('allocates a specific advance without creating extra cash and reopens invoice when reversed', () => {
+  const source = nextLedgerEvent({ ...payment, allocations: [] }, [invoice], [])!;
+  const allocation = {
+    kind: 'advance-allocation',
+    id: 'allocation1',
+    studentId: 'student1',
+    paymentId: payment.id,
+    on: '2026-12-04',
+    invoiceKey: invoice.key,
+    amountMinor: 30_000,
+  } satisfies LedgerCommand;
+  const applied = nextLedgerEvent(allocation, [invoice], [source])!;
+  const allocated = ledgerStatement('student1', [invoice], [source, applied], allocation.on);
+  expect(allocated.advanceMinor).toBe(10_001);
+  expect(allocated.advanceSources[0]).toMatchObject({
+    paymentId: payment.id,
+    remainingMinor: 10_001,
+  });
+  expect(allocated.invoices[0]).toMatchObject({ balanceMinor: 20_000, paidMinor: 30_000 });
+  expect(nextLedgerEvent(allocation, [invoice], [source, applied])).toBeNull();
+  expect(() =>
+    nextLedgerEvent(
+      { ...allocation, id: 'second', amountMinor: 10_002 },
+      [invoice],
+      [source, applied],
+    ),
+  ).toThrow(/available advance/);
+  expect(() => nextLedgerEvent({ ...allocation, studentId: 'other' }, [invoice], [source])).toThrow(
+    /this student/,
+  );
+  expect(() =>
+    nextLedgerEvent({ ...allocation, invoiceKey: 'another' }, [invoice], [source]),
+  ).toThrow(/Invoice/);
+  const reversal = nextLedgerEvent(
+    {
+      kind: 'reversal',
+      id: 'r1',
+      studentId: 'student1',
+      paymentId: payment.id,
+      on: '2026-12-05',
+      reason: 'Incorrect',
+    },
+    [invoice],
+    [source, applied],
+  )!;
+  const reversed = ledgerStatement(
+    'student1',
+    [invoice],
+    [source, applied, reversal],
+    '2026-12-05',
+  );
+  expect(reversed.advanceMinor).toBe(0);
+  expect(reversed.invoices[0]?.balanceMinor).toBe(50_000);
+});

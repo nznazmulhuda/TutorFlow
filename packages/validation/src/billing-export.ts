@@ -104,6 +104,22 @@ export function studentBillingCsv(
         reversed.has(event.id) ? 'reversed' : 'recorded',
         '',
       ]);
+    } else if (event.kind === 'advance-allocation') {
+      rows.push([
+        'Advance allocation',
+        student.name,
+        'TF-' + event.id,
+        event.on,
+        '',
+        '',
+        '',
+        'BDT',
+        decimalBdt(event.amountMinor),
+        '',
+        '',
+        reversed.has(event.paymentId) ? 'source reversed' : 'applied',
+        'TF-' + event.paymentId + ' / ' + event.invoiceKey,
+      ]);
     } else if (event.kind === 'adjustment') {
       rows.push([
         'Adjustment',

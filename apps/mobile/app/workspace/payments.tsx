@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { createWallClock, studentBillingCsv } from '@tutorflow/validation';
+import { AdvanceForm } from '../../src/billing/advance-form';
 import { AdjustmentForm, adjustmentLabels } from '../../src/billing/adjustment-form';
 import { Card, Choice, taka } from '../../src/billing/controls';
 import { PaymentForm, PlanForm, planNames } from '../../src/billing/forms';
@@ -19,7 +20,8 @@ type Form =
   | { kind: 'plan' }
   | { kind: 'payment'; invoice?: Invoice }
   | { kind: 'reversal'; paymentId: string }
-  | { kind: 'adjustment'; invoice: Invoice };
+  | { kind: 'adjustment'; invoice: Invoice }
+  | { kind: 'advance'; invoice: Invoice };
 
 function StudentBilling({
   student,
@@ -150,9 +152,11 @@ function StudentBilling({
                 ? 'Reverse payment record'
                 : form.kind === 'adjustment'
                   ? 'Adjust invoice'
-                  : form.invoice
-                    ? 'Record invoice payment'
-                    : 'Record advance'
+                  : form.kind === 'advance'
+                    ? 'Apply existing advance'
+                    : form.invoice
+                      ? 'Record invoice payment'
+                      : 'Record advance'
           }
         >
           {form.kind === 'plan' ? (
@@ -162,6 +166,18 @@ function StudentBilling({
               save={async (plan) => {
                 await store.addBillingPlan(student.id, plan);
                 await refresh('Billing plan saved.');
+              }}
+            />
+          ) : form.kind === 'advance' ? (
+            <AdvanceForm
+              today={today}
+              studentId={student.id}
+              invoice={form.invoice}
+              sources={statement?.advanceSources ?? []}
+              close={() => setForm(undefined)}
+              save={async (entry) => {
+                await store.appendPayment(entry);
+                await refresh('Advance applied to the invoice.');
               }}
             />
           ) : form.kind === 'adjustment' ? (
@@ -251,6 +267,16 @@ function StudentBilling({
                   setForm({ kind: 'adjustment', invoice });
                 }}
               />
+              {!!invoice.balanceMinor && !!statement.advanceMinor && (
+                <Choice
+                  title={'Apply advance to invoice for ' + invoice.closesOn}
+                  disabled={blocked}
+                  onPress={() => {
+                    setStatus('');
+                    setForm({ kind: 'advance', invoice });
+                  }}
+                />
+              )}
               {!!invoice.balanceMinor && (
                 <Choice
                   title={'Record payment for ' + invoice.closesOn}
@@ -298,9 +324,18 @@ function StudentBilling({
                 ? taka(event.amountMinor) + ' · ' + event.method
                 : event.kind === 'adjustment'
                   ? adjustmentLabels[event.adjustmentType] + ' · ' + taka(event.amountMinor)
-                  : 'Reversal'}
+                  : event.kind === 'advance-allocation'
+                    ? 'Advance applied · ' +
+                      taka(event.amountMinor) +
+                      (reversals.has(event.paymentId) ? ' · Source reversed' : '')
+                    : 'Reversal'}
               {event.kind === 'payment' && reversals.has(event.id) ? ' · Reversed' : ''}
             </Text>
+            {event.kind === 'advance-allocation' && (
+              <Text selectable style={{ color: palette.secondary }}>
+                From receipt TF-{event.paymentId}
+              </Text>
+            )}
             {(event.kind === 'reversal' || event.kind === 'adjustment') && (
               <Text style={{ color: palette.secondary }}>{event.reason}</Text>
             )}
