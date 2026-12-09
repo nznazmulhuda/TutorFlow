@@ -7,8 +7,10 @@ import {
   occurrencesConflict,
   weeklyOccurrences,
   weeklyScheduleInput,
+  type ClassSnapshot,
 } from '@tutorflow/validation';
 import { MainButton } from '../../src/auth/auth-controls';
+import { AttendancePanel, outcomeLabels } from '../../src/scheduling/attendance-panel';
 import type { LocalSchedule } from '../../src/scheduling/store';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
@@ -45,6 +47,8 @@ export default function ScheduleScreen() {
   const [days, setDays] = useState<number[]>([]);
   const [studentId, setStudentId] = useState('');
   const [students, setStudents] = useState<LocalStudent[]>([]);
+  const [history, setHistory] = useState<ClassSnapshot[]>([]);
+  const [attendanceKey, setAttendanceKey] = useState('');
   const [schedules, setSchedules] = useState<LocalSchedule[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -63,10 +67,15 @@ export default function ScheduleScreen() {
           release = store.onStorageIssue((issue) => {
             if (active) setStorageIssue(issue);
           });
-          const [people, rules] = await Promise.all([store.list(), store.listSchedules()]);
+          const [people, rules, savedAttendance] = await Promise.all([
+            store.list(),
+            store.listSchedules(),
+            store.listAttendance(Date.now() - 32 * 86_400_000, Date.now() + 8 * 86_400_000),
+          ]);
           if (active) {
             setStudents(people);
             setSchedules(rules);
+            setHistory(savedAttendance);
           }
         })
         .catch((error: unknown) => {
@@ -85,10 +94,12 @@ export default function ScheduleScreen() {
 
   const activeStudents = students.filter((student) => student.status !== 'archived');
   const names = new Map(students.map((student) => [student.id, student.fullName]));
+  const byOccurrence = new Map(history.map((row) => [row.scheduleId + ':' + row.localDate, row]));
+  const from = addCalendarDays(today, -6);
   const through = addCalendarDays(today, 6);
   const next = schedules
     .flatMap((rule) =>
-      weeklyOccurrences(rule, today, through, rule.timezone).occurrences.map((occurrence) => ({
+      weeklyOccurrences(rule, from, through, rule.timezone).occurrences.map((occurrence) => ({
         ...occurrence,
         rule,
       })),
@@ -185,23 +196,104 @@ export default function ScheduleScreen() {
               className="text-xl font-semibold"
               style={{ color: palette.text }}
             >
-              Upcoming seven days
+              Classes · last and next six days
             </Text>
             {!next.length && (
               <Text style={{ color: palette.secondary }}>No classes scheduled in this period.</Text>
             )}
-            {next.map(({ startsAt, localDate, rule }) => (
+            {next.map(({ startsAt, localDate, rule }) => {
+              const key = rule.id + ':' + localDate;
+              const outcome = byOccurrence.get(key)?.outcome;
+              return (
+                <View
+                  key={key}
+                  className="gap-1 border-t py-2"
+                  style={{ borderColor: palette.border }}
+                >
+                  <Text className="font-semibold" style={{ color: palette.text }}>
+                    {rule.title} · {names.get(rule.studentId) ?? 'Student'}
+                  </Text>
+                  <Text style={{ color: palette.secondary }}>
+                    {localDate} · {rule.startTime} · {rule.durationMinutes} min · {rule.timezone}
+                  </Text>
+                  {outcome ? (
+                    <Text style={{ color: palette.accent }}>{outcomeLabels[outcome.status]}</Text>
+                  ) : attendanceKey === key ? (
+                    <AttendancePanel
+                      key={key}
+                      startsAt={startsAt}
+                      plannedMinutes={rule.durationMinutes}
+                      onClose={() => setAttendanceKey('')}
+                      onSave={async (values) => {
+                        const store = await openStudentStore(tutorId);
+                        const saved = await store.recordAttendance(rule.id, localDate, values);
+                        setHistory((previous) =>
+                          [saved, ...previous].sort((a, b) => b.startsAt - a.startsAt),
+                        );
+                      }}
+                    />
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      className="min-h-11 justify-center"
+                      accessibilityLabel={
+                        'Record class result for ' + rule.title + ' on ' + localDate
+                      }
+                      disabled={!!storageIssue}
+                      onPress={() => setAttendanceKey(key)}
+                    >
+                      <Text style={{ color: palette.accent }}>Record class result</Text>
+                    </Pressable>
+                  )}
+                </View>
+              );
+            })}
+          </View>
+
+          <View
+            className="gap-3 rounded-2xl border p-4"
+            style={{ backgroundColor: palette.surface, borderColor: palette.border }}
+          >
+            <Text
+              accessibilityRole="header"
+              className="text-xl font-semibold"
+              style={{ color: palette.text }}
+            >
+              Recent class history
+            </Text>
+            {!history.length && (
+              <Text style={{ color: palette.secondary }}>Saved class results appear here.</Text>
+            )}
+            {history.map((row) => (
               <View
-                key={rule.id + '-' + startsAt}
+                key={row.scheduleId + ':' + row.localDate}
                 className="gap-1 border-t py-2"
                 style={{ borderColor: palette.border }}
               >
                 <Text className="font-semibold" style={{ color: palette.text }}>
-                  {rule.title} · {names.get(rule.studentId) ?? 'Student'}
+                  {row.title} · {row.studentName}
                 </Text>
                 <Text style={{ color: palette.secondary }}>
-                  {localDate} · {rule.startTime} · {rule.durationMinutes} min · {rule.timezone}
+                  {row.localDate} · {outcomeLabels[row.outcome.status]}
                 </Text>
+                {row.outcome.status === 'completed' && (
+                  <>
+                    <Text style={{ color: palette.secondary }}>
+                      {row.outcome.actualDurationMinutes} min taught
+                    </Text>
+                    {!!row.outcome.topic && (
+                      <Text style={{ color: palette.secondary }}>Topic: {row.outcome.topic}</Text>
+                    )}
+                    {!!row.outcome.homework && (
+                      <Text style={{ color: palette.secondary }}>
+                        Homework: {row.outcome.homework}
+                      </Text>
+                    )}
+                  </>
+                )}
+                {!!row.outcome.notes && (
+                  <Text style={{ color: palette.secondary }}>Notes: {row.outcome.notes}</Text>
+                )}
               </View>
             ))}
           </View>

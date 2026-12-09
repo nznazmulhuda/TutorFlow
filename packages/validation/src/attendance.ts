@@ -1,0 +1,38 @@
+import { z } from 'zod';
+import { enrollmentDate } from './common.ts';
+
+export const attendanceOutcomes = ['completed', 'absent', 'cancelled'] as const;
+const shortText = z.string().trim().max(500).default('');
+export const attendanceInput = z.discriminatedUnion('status', [
+  z.strictObject({
+    status: z.literal('completed'),
+    actualDurationMinutes: z.number().int().min(1).max(720),
+    topic: shortText,
+    notes: z.string().trim().max(2000).default(''),
+    homework: shortText,
+  }),
+  z.strictObject({
+    status: z.enum(['absent', 'cancelled']),
+    notes: z.string().trim().max(2000).default(''),
+  }),
+]);
+export type AttendanceInput = z.input<typeof attendanceInput>;
+export type Attendance = z.output<typeof attendanceInput>;
+
+export const classSnapshot = z.strictObject({
+  scheduleId: z.string().min(1).max(64),
+  studentId: z.string().min(1).max(64),
+  studentName: z.string().min(1).max(250),
+  title: z.string().min(1).max(120),
+  timezone: z.string().min(1).max(100),
+  localDate: enrollmentDate,
+  startsAt: z.number().int(),
+  endsAt: z.number().int(),
+  recordedAt: z.number().int(),
+  outcome: attendanceInput,
+});
+export type ClassSnapshot = z.output<typeof classSnapshot>;
+
+export function canRecordAttendance(outcome: Attendance, startsAt: number, now: number) {
+  return outcome.status === 'cancelled' || now >= startsAt;
+}

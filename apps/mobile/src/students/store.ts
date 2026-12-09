@@ -8,6 +8,7 @@ import {
   guardianCreate,
   studentCreate,
   studentStatuses,
+  type AttendanceInput,
   type GuardianCreate,
   type StudentCreate,
   type WeeklySchedule,
@@ -236,6 +237,19 @@ function createStudentStore(name: string) {
       return () => {
         listeners.delete(listener);
       };
+    },
+    async listAttendance(from: number, through: number) {
+      return schedules().listAttendance(from, through);
+    },
+    async recordAttendance(scheduleId: string, date: string, values: AttendanceInput) {
+      return db.write(async () => {
+        ensureWritable();
+        const rules = await schedules().list();
+        const rule = rules.find((item) => item.id === scheduleId);
+        if (!rule) throw new Error('This schedule no longer exists.');
+        const student = (await records.find(rule.studentId)).toStudent();
+        return schedules().recordAttendance(scheduleId, student.id, student.fullName, date, values);
+      });
     },
     async listSchedules(studentId?: string) {
       return schedules().list(studentId);
