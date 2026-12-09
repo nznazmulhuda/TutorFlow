@@ -1,6 +1,9 @@
 import Fastify from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { TutorProfileRepository } from './db/profile.ts';
+import { registerTutorProfile } from './routes/tutor-profile.ts';
 
-export type VerifyIdToken = (token: string) => Promise<{ uid: string }>;
+export type VerifyIdToken = (token: string) => Promise<{ uid: string; emailVerified?: boolean }>;
 
 const rejectedVerificationCodes = new Set([
   'auth/argument-error',
@@ -16,38 +19,50 @@ function errorCode(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error ? error.code : null;
 }
 
-export function createServer({ verifyIdToken }: { verifyIdToken?: VerifyIdToken } = {}) {
+export function createServer({
+  verifyIdToken,
+  profiles,
+}: {
+  verifyIdToken?: VerifyIdToken;
+  profiles?: TutorProfileRepository;
+} = {}) {
   const server = Fastify({ logger: false, bodyLimit: 64 * 1024 });
 
   server.get('/api/v1/health', async () => ({ status: 'ok', service: 'tutorflow-api' }));
 
-  server.get('/api/v1/auth/session', async (request, reply) => {
+  async function authenticate(request: FastifyRequest, reply: FastifyReply) {
     reply.header('Cache-Control', 'no-store');
     const token = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(
       request.headers.authorization ?? '',
     )?.[1];
 
     if (!token || token.length > 8192) {
-      return reply.code(401).header('WWW-Authenticate', 'Bearer').send({ error: 'AUTH_REQUIRED' });
+      reply.code(401).header('WWW-Authenticate', 'Bearer').send({ error: 'AUTH_REQUIRED' });
+      return null;
     }
     if (!verifyIdToken) {
-      return reply.code(503).send({ error: 'AUTH_UNAVAILABLE' });
+      reply.code(503).send({ error: 'AUTH_UNAVAILABLE' });
+      return null;
     }
 
     try {
-      const { uid } = await verifyIdToken(token);
-      return { uid };
+      return await verifyIdToken(token);
     } catch (error) {
       const code = errorCode(error);
       if (typeof code === 'string' && rejectedVerificationCodes.has(code)) {
-        return reply
-          .code(401)
-          .header('WWW-Authenticate', 'Bearer')
-          .send({ error: 'INVALID_SESSION' });
+        reply.code(401).header('WWW-Authenticate', 'Bearer').send({ error: 'INVALID_SESSION' });
+        return null;
       }
-      return reply.code(503).send({ error: 'AUTH_UNAVAILABLE' });
+      reply.code(503).send({ error: 'AUTH_UNAVAILABLE' });
+      return null;
     }
+  }
+
+  server.get('/api/v1/auth/session', async (request, reply) => {
+    const identity = await authenticate(request, reply);
+    return identity ? { uid: identity.uid } : reply;
   });
+  registerTutorProfile(server, authenticate, profiles);
 
   return server;
 }

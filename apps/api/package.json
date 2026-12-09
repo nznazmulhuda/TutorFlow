@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",
+    "@tutorflow/validation": "workspace:*",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
     "firebase-admin": "14.5.0"

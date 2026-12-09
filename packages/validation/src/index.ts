@@ -25,3 +25,8 @@ export const tutorSettingsInput = z.strictObject({
 
 export type TutorSettingsInput = z.input<typeof tutorSettingsInput>;
 export type TutorSettings = z.output<typeof tutorSettingsInput>;
+
+export const tutorProfileInput = z.strictObject({
+  displayName: z.string().trim().min(2).max(120),
+  ...tutorSettingsInput.shape,
+});

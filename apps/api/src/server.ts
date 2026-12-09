@@ -1,10 +1,15 @@
 import { createServer } from './app.ts';
-import { firebaseTokenVerifier } from './cloud.ts';
+import { firebaseTokenVerifier, openCloudDatabase } from './cloud.ts';
+
+import { tutorProfileRepository } from './db/profile.ts';
 
 export { createServer };
 
 const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
+const databaseUrl = process.env.DATABASE_URL?.trim();
+const db = projectId && databaseUrl ? openCloudDatabase(databaseUrl) : undefined;
 const server = createServer({
+  profiles: db ? tutorProfileRepository((query) => db.execute(query)) : undefined,
   verifyIdToken: projectId ? firebaseTokenVerifier(projectId) : undefined,
 });
 

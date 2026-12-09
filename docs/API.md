@@ -48,3 +48,5 @@ The health endpoint must not perform unnecessary database queries.
 Implemented local endpoint: GET /api/v1/health.
 
 Implemented locally: GET /api/v1/auth/session verifies a Firebase ID token when an authorized Firebase Admin configuration is available. Authentication class tests use injected verifiers, not real tokens.
+
+`GET /api/v1/users/me` and `PUT /api/v1/users/me` manage a single verified tutor's profile. The verified Firebase UID selects the record; ownership fields from request bodies are rejected. Initial display name, timezone and currency are saved in one PostgreSQL statement. Profile requests require a verified email address and named cloud configuration. Tests use injected verifiers and an isolated migrated PostgreSQL instance.

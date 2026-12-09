@@ -16,7 +16,7 @@ export function firebaseTokenVerifier(projectId: string): VerifyIdToken {
       getApps().find((candidate) => candidate.name === name) ??
       initializeApp({ credential: applicationDefault(), projectId }, name);
 
-    const { uid } = await getAuth(app).verifyIdToken(token, true);
-    return { uid };
+    const { uid, email_verified } = await getAuth(app).verifyIdToken(token, true);
+    return { uid, emailVerified: email_verified === true };
   };
 }
