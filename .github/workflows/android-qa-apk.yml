@@ -42,16 +42,22 @@ jobs:
           java-version: '17'
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint && pnpm typecheck && pnpm test
-      - name: Check optional QA app connection
+      - name: Verify approved HTTPS QA backend and Firebase client configuration
+        env:
+          TUTORFLOW_ANDROID_TEST_API_ORIGIN: https://tutorflowapi.vercel.app
         run: |
-          if [ -z "$EXPO_PUBLIC_TUTORFLOW_API_ORIGIN" ]; then
-            echo "::warning::QA API origin is unset. This APK is for installation and launch checks only; sign-in is not configured."
-            echo 'QA backend: not configured (installation/launch only).' >> "$GITHUB_STEP_SUMMARY"
-          else
-            export TUTORFLOW_ANDROID_TEST_API_ORIGIN="$EXPO_PUBLIC_TUTORFLOW_API_ORIGIN"
-            node scripts/check-android-preview.mjs
-            echo 'QA backend: HTTPS health check passed. Sign-in requires phone verification.' >> "$GITHUB_STEP_SUMMARY"
-          fi
+          node scripts/check-android-preview.mjs
+          node --input-type=module <<'NODE'
+          const response = await fetch(new URL('/api/v1/auth/session', process.env.TUTORFLOW_ANDROID_TEST_API_ORIGIN), {
+            redirect: 'error',
+            credentials: 'omit',
+            signal: AbortSignal.timeout(8000),
+          });
+          if (response.status !== 401 || (await response.json()).error !== 'AUTH_REQUIRED') {
+            throw new Error('The QA API did not reject an unauthenticated session as expected.');
+          }
+          NODE
+          echo 'QA backend: HTTPS health and anonymous auth checks passed; device sign-in is not yet verified.' >> "$GITHUB_STEP_SUMMARY"
       - name: Generate native Android project on the runner
         working-directory: apps/mobile
         run: |

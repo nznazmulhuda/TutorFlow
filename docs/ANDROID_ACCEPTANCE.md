@@ -49,22 +49,3 @@ The local integration suite reopens disk-backed Watermelon/Loki and PGlite
 fixtures with synthetic records. That is not native Watermelon/SQLite
 force-stop evidence, and PGlite is not a hosted Neon connection. Release only
 after separately verifying the actual app and test backend.
-
-## GitHub Actions QA APK
-
-A push to the separate `qa/android-apk` branch runs **Android QA APK** on a
-GitHub-hosted runner. It creates a standalone, minified ARM64 Release APK,
-checks its signature, package, non-debuggable status and ABI, then uploads the
-APK and SHA-256 under **TutorFlow-QA-ARM64**. Download the artifact from the
-workflow run and extract the APK. The QA package is separate from production;
-no Play Store submission, main-branch change, or backend deployment occurs.
-
-For an authenticated build, set the repository's QA Firebase public client
-variables and the reachable dev API origin named in the workflow. Without the
-QA API origin, the APK is for installation and launch checks only. Sync flags
-stay off in this workflow. Do not place a Neon URL, Firebase Admin credential,
-or real data in the build or any GitHub artifact.
-
-The default run uses a one-off QA signing key. A following build cannot upgrade
-it in place unless both builds share the same configured QA keystore. Do not
-uninstall a copy holding unsynced records just to install a newer APK.
