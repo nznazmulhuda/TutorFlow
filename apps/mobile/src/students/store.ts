@@ -3,6 +3,7 @@ import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrat
 import { synchronize } from '@nozbe/watermelondb/sync';
 import type { SyncTransport } from '../sync/transport';
 import { createScheduleStore } from '../scheduling/store';
+import { createHomeworkStore } from '../academics/homework-store';
 import { createBillingStore } from '../billing/store';
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
 import {
@@ -14,6 +15,8 @@ import {
   type BillingPause,
   type ExpenseInput,
   type GuardianCreate,
+  type HomeworkInput,
+  type HomeworkStatus,
   type LedgerCommand,
   type ReplacementInput,
   type StudentCreate,
@@ -215,6 +218,11 @@ function createStudentStore(name: string) {
     return (billingStore ??= createBillingStore(name, fail));
   }
 
+  let homeworkStore: ReturnType<typeof createHomeworkStore> | undefined;
+  function homework() {
+    return (homeworkStore ??= createHomeworkStore(name, fail));
+  }
+
   async function requireEditable(studentId: string) {
     ensureWritable();
     const student = await records.find(studentId);
@@ -248,6 +256,22 @@ function createStudentStore(name: string) {
       return () => {
         listeners.delete(listener);
       };
+    },
+    async listHomework(studentId: string) {
+      await records.find(studentId);
+      return homework().list(studentId);
+    },
+    async addHomework(input: HomeworkInput) {
+      return db.write(async () => {
+        await requireEditable(input.studentId);
+        await homework().add(input);
+      });
+    },
+    async advanceHomework(studentId: string, id: string, expected: HomeworkStatus) {
+      return db.write(async () => {
+        await requireEditable(studentId);
+        await homework().advance(studentId, id, expected);
+      });
     },
     async dashboardBalances(today: string) {
       return billing().dashboardBalances(today);

@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useWorkspace } from '../../src/workspace/access';
@@ -25,6 +26,13 @@ export default function WorkspaceMore() {
 
   return (
     <WorkspacePage title="More">
+      <Link href="/workspace/homework" asChild>
+        <Pressable accessibilityRole="link" className="min-h-12 justify-center self-start">
+          <Text className="text-base font-semibold" style={{ color: palette.accent }}>
+            Homework
+          </Text>
+        </Pressable>
+      </Link>
       <View
         className="gap-1 rounded-xl border p-5"
         style={{ borderColor: palette.border, backgroundColor: palette.surface }}

@@ -66,3 +66,5 @@
 ## Milestone 5: Local dashboard started
 
 - Home now shows a read-only summary of active students, today's local class agenda, and outstanding/overdue balances of already issued invoices. The agenda substitutes rescheduled times, preserves saved results, and excludes cancellations from the class total. It does not issue invoices or write finance data. Synthetic tests cover timezone boundaries, cancellations, replacement identity, and exact balances. Syllabus, homework, examinations, marks, and broader reporting remain to be built.
+
+- Added a student-scoped offline homework view under More → Homework. Tutors can add a title, instructions and optional due date, then move work from assigned to submitted to reviewed. Archived students' history is readable but not editable. Homework lives in a new, tutor-isolated browser store without changing existing schemas or enabling sync. Type checking, three synthetic homework rules and the Expo route smoke check passed; signed-in browser interaction QA is still pending.
