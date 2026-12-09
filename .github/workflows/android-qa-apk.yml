@@ -8,11 +8,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: tutorflow-android-qa
+  group: tutorflow-android-dev-client
   cancel-in-progress: true
 
 jobs:
-  release-apk:
+  emulator-dev-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -58,64 +58,49 @@ jobs:
           }
           NODE
           echo 'QA backend: HTTPS health and anonymous auth checks passed; device sign-in is not yet verified.' >> "$GITHUB_STEP_SUMMARY"
-      - name: Generate native Android project on the runner
+      - name: Generate the native Expo development client
         working-directory: apps/mobile
         run: |
           node - <<'NODE'
           const fs = require('node:fs');
           const config = JSON.parse(fs.readFileSync('app.json', 'utf8'));
-          config.expo.name = 'TutorFlow QA Emulator Fix';
-          config.expo.android.package += '.qa.emulator';
-          config.expo.plugins = config.expo.plugins.filter((plugin) =>
-            (Array.isArray(plugin) ? plugin[0] : plugin) !== 'expo-dev-client');
+          config.expo.name = 'TutorFlow Dev';
+          config.expo.slug = 'tutorflow-emulator-dev';
+          config.expo.scheme = 'tutorflow-dev';
+          config.expo.android.package += '.qa.dev';
+          if (!config.expo.plugins.some((item) => (Array.isArray(item) ? item[0] : item) === 'expo-dev-client')) {
+            throw new Error('The Expo development client plugin is required.');
+          }
           fs.writeFileSync('app.json', JSON.stringify(config, null, 2) + '\n');
           NODE
           pnpm exec expo prebuild --platform android --no-install
-      - name: Sign and build a standalone x86_64 release APK
+      - name: Build local-Metro emulator APK
         working-directory: apps/mobile/android
-        env:
-          QA_KEYSTORE_BASE64: ${{ secrets.QA_KEYSTORE_BASE64 }}
         run: |
           chmod +x gradlew
-          grep -Eq 'signingConfig[[:space:]]+signingConfigs\.debug' app/build.gradle
-          rm -f app/debug.keystore
-          if [ -n "$QA_KEYSTORE_BASE64" ]; then
-            printf '%s' "$QA_KEYSTORE_BASE64" | base64 --decode > app/debug.keystore
-          else
-            keytool -genkeypair -keystore app/debug.keystore -storetype JKS \
-              -storepass android -keypass android -alias androiddebugkey \
-              -keyalg RSA -keysize 2048 -validity 3650 -dname 'CN=TutorFlow QA'
-            echo 'Signing: new QA-only key for this run. Keep local records backed up before switching builds.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-          chmod 600 app/debug.keystore
-          NODE_ENV=production ./gradlew :app:assembleRelease --no-daemon --max-workers=2 \
-            -PreactNativeArchitectures=x86_64 \
-            -Pandroid.enableMinifyInReleaseBuilds=true \
-            -Pandroid.enableShrinkResourcesInReleaseBuilds=true
-      - name: Verify, measure and stage APK
+          ./gradlew :app:assembleDebug --no-daemon --max-workers=2 \
+            -PreactNativeArchitectures=x86_64
+      - name: Verify and stage the development APK
         run: |
-          apk="apps/mobile/android/app/build/outputs/apk/release/app-release.apk"
+          set -euo pipefail
+          apk="apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$apk"
-          apk_signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
-          test -x "$apk_signer"
-          "$apk_signer" verify --verbose "$apk"
-          aapt="$(dirname "$apk_signer")/aapt"
-          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/tutorflow-badging.txt"
-          grep -q "package: name='com.nazmulhuda.tutorflow.qa.emulator'" "$RUNNER_TEMP/tutorflow-badging.txt"
-          if grep -q '^application-debuggable' "$RUNNER_TEMP/tutorflow-badging.txt"; then
-            echo "::error::The artifact unexpectedly permits debugging."
-            exit 1
-          fi
-          abis=$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $3 ~ /\.so$/ {print $2}' | sort -u)
-          test "$abis" = x86_64
+          apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          "$apksigner" verify --verbose "$apk"
+          aapt="$(dirname "$apksigner")/aapt"
+          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/tutorflow-dev-badging.txt"
+          grep -q "package: name='com.nazmulhuda.tutorflow.qa.dev'" "$RUNNER_TEMP/tutorflow-dev-badging.txt"
+          grep -q '^application-debuggable' "$RUNNER_TEMP/tutorflow-dev-badging.txt"
+          abi=$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $3 ~ /\.so$/ {print $2}' | sort -u)
+          test "$abi" = x86_64
           mkdir -p artifacts
-          name="TutorFlow-QA-Emulator-Fix-x86_64-${GITHUB_SHA:0:8}.apk"
+          name="TutorFlow-Dev-Emulator-x86_64-${GITHUB_SHA:0:8}.apk"
           cp "$apk" "artifacts/$name"
           (cd artifacts && sha256sum "$name" > "$name.sha256")
-          printf 'APK: **%s** (%s bytes, %s)\n' "$name" "$(stat -c %s "$apk")" "$abis" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Local-Metro APK: **%s** (%s bytes, %s)\n' "$name" "$(stat -c %s "$apk")" "$abi" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: TutorFlow-QA-Emulator-Fix-x86_64
+          name: TutorFlow-Dev-Emulator-x86_64
           path: artifacts/
           if-no-files-found: error
           compression-level: 0
