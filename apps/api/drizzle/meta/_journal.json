@@ -29,6 +29,13 @@
       "when": 1796823999638,
       "tag": "0003_weekly_schedule_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796824311672,
+      "tag": "0004_schedule_occurrence_sync",
+      "breakpoints": true
     }
   ]
 }

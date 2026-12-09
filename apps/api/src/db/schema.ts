@@ -187,3 +187,32 @@ export const weeklyScheduleSyncEntries = pgTable(
     check('weekly_schedule_sync_dhaka_only', sql`${row.timezone} = 'Asia/Dhaka'`),
   ],
 );
+
+export const scheduleOccurrenceSyncEntries = pgTable(
+  'schedule_occurrence_sync_entries',
+  {
+    tutorId: tutorId(),
+    collection: text('collection').notNull(),
+    id: text('id').notNull(),
+    scheduleId: text('schedule_id').notNull(),
+    occurrenceKey: text('occurrence_key').notNull(),
+    wire: jsonb('wire').notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.collection, row.id] }),
+    foreignKey({
+      name: 'schedule_occurrence_sync_schedule_tenant_fk',
+      columns: [row.tutorId, row.scheduleId],
+      foreignColumns: [weeklyScheduleSyncEntries.tutorId, weeklyScheduleSyncEntries.id],
+    }).onDelete('restrict'),
+    uniqueIndex('schedule_occurrence_sync_unique_origin').on(
+      row.tutorId,
+      row.collection,
+      row.occurrenceKey,
+    ),
+    check(
+      'schedule_occurrence_sync_collection',
+      sql`${row.collection} in ('class_replacements', 'class_attendance')`,
+    ),
+  ],
+);

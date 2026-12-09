@@ -94,7 +94,7 @@ The new API routes are `/api/v1/sync/academic/:collection/pull` and `/api/v1/syn
 
 Rollout is off by default. Both sides require their existing student sync opt-in and a separate academic switch; the server also needs the additive migration 0002. Do not apply migrations or enable sync on a real environment without scope and a verified test target. The two-client synthetic round trip passed for all three collections, including a lost response after commit, no duplicated record, and a second tutor seeing no records. Actual phone persistence, real Neon reconnect, scheduling and finance sync remain unverified or unimplemented.
 
-### Scheduling aggregate: weekly backend foundation
+### Scheduling aggregate: backend storage
 
 Migration 0003 adds tutor-scoped weekly rules referencing an existing synced
 student. The repository uses the shared revision lock and receipts; retrying
@@ -104,7 +104,15 @@ effective date ranges. This slice accepts Asia/Dhaka rules from 2010 onward.
 Rules are append-only here: edits and deletion are blocked so historical
 occurrence IDs cannot be rewritten.
 
-There is intentionally no HTTP route or mobile rollout yet. Replacements and
-attendance must be added to the same Watermelon checkpoint and committed
-atomically before exposing it. Nonempty child-table changes are refused, not
-dropped. Migration 0003 is tested in an isolated PostgreSQL fixture only.
+Migration 0004 adds tenant-scoped makeup/reschedule records and finalized
+attendance. The three collections share one transaction and one checkpoint.
+Original dates identify the occurrence, even when the class moves; the server
+checks submitted starts and ends against the weekly rule and stored replacement,
+then refuses a second result or a move after finalization. A changed weekly
+rule or replacement may not collide with an active makeup, including travel
+buffers. Attendance outcomes and saved notes are immutable.
+
+This depends on the existing local app recording the time of finalization;
+replacement records do not expose their creation time and may sync after
+the class date. There is intentionally no HTTP route or mobile rollout yet.
+Migrations 0003 and 0004 were tested only in isolated PostgreSQL fixtures.

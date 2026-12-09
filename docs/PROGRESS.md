@@ -117,3 +117,9 @@
   date boundaries, concurrent proposals, student tenant isolation and atomic rollback.
 - Makeups, attendance, mobile transport and live Neon validation remain open.
   APK work remains paused.
+
+### Attendance and makeup cloud storage (local dev)
+
+- Weekly schedules, makeup and finalized attendance now share a single server transaction and checkpoint.
+- Verified atomic rollback and cross-account separation, plus moved-class timing and duplicate/finalized conflicts.
+- HTTP transport, mobile reconnect and live Neon validation remain open. APK stays paused.
