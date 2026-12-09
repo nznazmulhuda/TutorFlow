@@ -13,10 +13,19 @@
     "dev:api": "pnpm --filter @tutorflow/api dev",
     "doctor": "pnpm --filter @tutorflow/mobile exec expo-doctor",
     "test:web": "playwright test",
-    "test:sync": "node --test apps/api/tests/compatibility-sync.node.cjs"
+    "test:sync": "node --test apps/api/tests/compatibility-sync.node.cjs",
+    "lint": "eslint apps tests playwright.config.ts eslint.config.mjs",
+    "format": "prettier --write apps tests docs .github README.md AGENTS.md eslint.config.mjs playwright.config.ts package.json",
+    "format:check": "prettier --check apps tests docs .github README.md AGENTS.md eslint.config.mjs playwright.config.ts package.json"
   },
   "devDependencies": {
     "turbo": "2.11.14",
-    "@playwright/test": "1.65.2"
+    "@playwright/test": "1.65.2",
+    "eslint": "10.16.0",
+    "@eslint/js": "10.0.1",
+    "typescript-eslint": "8.75.0",
+    "prettier": "3.10.2",
+    "globals": "17.15.0",
+    "typescript": "6.0.3"
   }
 }

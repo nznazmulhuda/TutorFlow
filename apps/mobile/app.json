@@ -24,6 +24,13 @@
     "web": {
       "bundler": "metro",
       "output": "single"
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "4d7f8f96-beb2-4e2a-aa6c-7f90e455bfb8"
+      }
+    },
+    "owner": "nazmulhudanahid"
   }
 }

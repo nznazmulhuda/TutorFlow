@@ -1,0 +1,16 @@
+node_modules/
+.expo/
+.turbo/
+dist/
+coverage/
+playwright-report/
+test-results/
+.vercel/
+.env*
+!.env.example
+*.tsbuildinfo
+*.local.json
+.DS_Store
+
+# Local references do not belong in the compatibility build upload.
+docs/

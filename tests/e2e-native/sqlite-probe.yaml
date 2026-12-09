@@ -1,0 +1,21 @@
+appId: com.nazmulhuda.tutorflow
+---
+- launchApp:
+    clearState: true
+- assertVisible: 'Native SQLite'
+- assertVisible: 'Saved samples: 0'
+- tapOn: 'Save test sample'
+- assertVisible: 'Compatibility sample'
+- stopApp
+- launchApp
+- assertVisible: 'Compatibility sample'
+- tapOn: 'Rename sample'
+- assertVisible: 'Renamed sample'
+- stopApp
+- launchApp
+- assertVisible: 'Renamed sample'
+- tapOn: 'Delete sample'
+- assertVisible: 'Saved samples: 0'
+- stopApp
+- launchApp
+- assertVisible: 'Saved samples: 0'

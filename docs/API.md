@@ -1,0 +1,50 @@
+# Backend API Requirements
+
+This is the approved target, not a completion report. See [PROGRESS.md](PROGRESS.md) for verified coverage.
+
+Use versioned REST endpoints.
+
+```text
+/api/v1/auth
+/api/v1/users
+/api/v1/students
+/api/v1/guardians
+/api/v1/subjects
+/api/v1/groups
+/api/v1/schedules
+/api/v1/sessions
+/api/v1/attendance
+/api/v1/billing
+/api/v1/invoices
+/api/v1/payments
+/api/v1/expenses
+/api/v1/academics
+/api/v1/reports
+/api/v1/notifications
+/api/v1/sync/pull
+/api/v1/sync/push
+/api/v1/devices
+/api/v1/settings
+/api/v1/health
+```
+
+Organize modules using:
+
+```text
+routes
+schemas
+services
+repositories
+types
+tests
+```
+
+Share business rules between direct API operations and synchronization operations.
+
+Use consistent API error responses, request validation, structured logging, and OpenAPI documentation.
+
+The health endpoint must not perform unnecessary database queries.
+
+Implemented local endpoint: GET /api/v1/health.
+
+Implemented locally: GET /api/v1/auth/session verifies a Firebase ID token when an authorized Firebase Admin configuration is available. Authentication class tests use injected verifiers, not real tokens.

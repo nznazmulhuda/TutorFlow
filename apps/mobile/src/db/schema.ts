@@ -2,9 +2,7 @@ import { appSchema, tableSchema, Model } from '@nozbe/watermelondb';
 
 export const schema = appSchema({
   version: 1,
-  tables: [
-    tableSchema({ name: 'probe_events', columns: [{ name: 'label', type: 'string' }] }),
-  ],
+  tables: [tableSchema({ name: 'probe_events', columns: [{ name: 'label', type: 'string' }] })],
 });
 
 export class ProbeEvent extends Model {

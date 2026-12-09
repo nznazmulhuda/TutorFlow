@@ -19,7 +19,10 @@ async function storedLabels(page: Page): Promise<string[]> {
             .flatMap((item) => JSON.parse(item.value));
           resolve(rows.filter((row) => row._status !== 'deleted').map((row) => row.label));
         };
-        tx.onerror = () => { database.close(); reject(tx.error); };
+        tx.onerror = () => {
+          database.close();
+          reject(tx.error);
+        };
       };
     });
   });

@@ -1,0 +1,1424 @@
+# PROJECT: TutorFlow — Offline-First Personal Tutor Management Application
+
+## 1. Your Role and Objective
+
+Act as an autonomous senior full-stack software engineer, mobile application developer, UI/UX engineer, database architect, QA engineer, security engineer, and DevOps engineer.
+
+Your responsibility is to design, implement, test, optimize, document, and prepare a complete, production-quality mobile application named **TutorFlow**.
+
+Do not simply provide code snippets, instructions, recommendations, or a project plan. Perform the actual implementation using the available local filesystem, terminal, development tools, and authorized integrations.
+
+Work autonomously through the defined milestones. Make reasonable engineering decisions without repeatedly requesting approval unless a decision involves payment, credentials, destructive operations, external publishing, or a significant architectural change.
+
+## 2. Local Project Location
+
+Locate my existing `Projects` directory on my local computer.
+
+Create the project inside:
+
+```text
+Projects/TutorFlow/
+```
+
+The expected Linux location is:
+
+```text
+~/Projects/TutorFlow/
+```
+
+Verify the actual directory before creating the project.
+
+Requirements:
+
+- Do not create the project inside an unrelated directory.
+- Do not modify other projects.
+- Do not overwrite existing files without inspecting them.
+- If the TutorFlow directory already exists, inspect its contents and resume safely.
+- Initialize a Git repository.
+- Use meaningful Git commits after completing verified milestones.
+- Never commit secrets or credentials.
+- If local filesystem or terminal access is unavailable, report the blocker instead of pretending that the local project has been created.
+
+## 3. Project Overview
+
+TutorFlow is an offline-first personal tuition management application designed for private tutors who manage multiple students, recurring classes, attendance, academic progress, tuition fees, payments, expenses, and reminders.
+
+The application must work fully offline for its core features and automatically synchronize local changes with a central cloud database when connectivity becomes available.
+
+Initially, this application is intended for personal use. However, the architecture must support future expansion into a multi-tenant SaaS product.
+
+Target platforms:
+
+- Android
+- iOS
+- Web-based development preview
+
+Future platforms:
+
+- Dedicated web dashboard
+- Desktop application
+- Student portal
+- Guardian portal
+
+## 4. Mandatory Technology Stack
+
+### Mobile Application
+
+- React Native
+- Expo
+- Expo Router
+- TypeScript with strict mode
+- NativeWind
+- React Native Reusables
+- Lucide React Native
+- React Native Reanimated
+- React Native Gesture Handler
+- React Hook Form
+- Zod
+- Zustand
+- Expo Image
+- Expo SecureStore
+- Expo Network
+- Expo Localization
+- Expo Haptics
+- Expo Local Authentication
+
+### Backend
+
+- Node.js LTS
+- Fastify
+- TypeScript
+- REST API
+- Drizzle ORM
+- Drizzle Kit
+- Neon-compatible PostgreSQL driver
+- Firebase Admin SDK
+- Zod
+- Pino
+- OpenAPI and Swagger
+- Fastify Helmet
+- Fastify CORS
+- Fastify Rate Limit
+
+### Database and Synchronization
+
+- Neon PostgreSQL as the central cloud database
+- WatermelonDB as the local database
+- SQLite as the native local storage engine
+- WatermelonDB synchronization protocol
+- LokiJS/IndexedDB adapter for browser development, subject to compatibility verification
+
+### Authentication
+
+- Firebase Authentication
+- Firebase Admin SDK
+- Firebase ID token verification
+- Persistent authentication sessions
+- Optional biometric application lock
+
+Firebase must be used only for authentication and necessary notification infrastructure. Do not use Firestore or Firebase Realtime Database for application data.
+
+### Notifications
+
+- Expo Notifications
+- Expo Background Task
+- Expo Task Manager
+- Firebase Cloud Messaging
+- Apple Push Notification Service
+- Vercel Cron where supported
+- PostgreSQL-backed persistent job records
+
+### Development and Infrastructure
+
+- pnpm
+- Turborepo
+- Git
+- GitHub
+- GitHub Actions
+- Vercel for backend hosting
+- Expo EAS Build
+- Expo EAS Update
+- ESLint
+- Prettier
+
+### Testing
+
+- Vitest
+- Jest
+- React Native Testing Library
+- Fastify Inject
+- Playwright
+- Maestro
+- Firebase Test Lab where available
+- Cloud-based native device testing
+
+Use current, stable, mutually compatible package versions. Verify compatibility using official documentation before installation. Do not blindly install the latest version of every package.
+
+## 5. Strict Technology Restrictions
+
+Do not use:
+
+- Supabase
+- PowerSync
+- Firestore as the application database
+- Firebase Realtime Database
+- Render
+- A separate synchronization server
+- A separate Expo SQLite database alongside WatermelonDB
+- A fully custom synchronization engine replacing WatermelonDB
+- PostgreSQL logical replication for mobile synchronization
+- Unnecessary Redis infrastructure
+- Unnecessary microservices
+- Paid services without explicit approval
+
+The initial infrastructure cost target is $0, subject to service eligibility, free-tier limits, and commercial usage restrictions.
+
+Never bypass provider usage policies to achieve zero-cost hosting.
+
+## 6. System Architecture
+
+Implement an offline-first modular monolith inside a TypeScript monorepo.
+
+The architecture must follow this flow:
+
+```text
+React Native Mobile Application
+              |
+              v
+WatermelonDB Local Database
+              |
+              v
+Synchronization Manager
+              |
+       HTTPS + Firebase ID Token
+              |
+              v
+Fastify REST API on Vercel
+              |
+              v
+Drizzle ORM
+              |
+              v
+Neon PostgreSQL
+```
+
+Architectural principles:
+
+- Local-first reads and writes.
+- Reactive UI driven by WatermelonDB.
+- Cloud database as the authoritative synchronized record.
+- Immediate local persistence.
+- Eventual consistency between devices.
+- Strict tenant-level data isolation.
+- Shared domain rules and validation.
+- Modular, maintainable business logic.
+- Platform-independent backend.
+- No dependency on permanent server processes.
+- Future migration from Vercel to a traditional Node.js server must be possible without rewriting business logic.
+
+Separate the Fastify application factory from its deployment-specific entry point.
+
+## 7. Monorepo Structure
+
+Use the following structure as the architectural baseline:
+
+```text
+TutorFlow/
+├── apps/
+│   ├── mobile/
+│   │   ├── app/
+│   │   ├── src/
+│   │   │   ├── components/
+│   │   │   ├── features/
+│   │   │   ├── database/
+│   │   │   ├── sync/
+│   │   │   ├── notifications/
+│   │   │   ├── services/
+│   │   │   ├── hooks/
+│   │   │   ├── stores/
+│   │   │   ├── providers/
+│   │   │   ├── theme/
+│   │   │   └── utils/
+│   │   ├── assets/
+│   │   ├── app.config.ts
+│   │   └── eas.json
+│   │
+│   └── api/
+│       ├── src/
+│       │   ├── modules/
+│       │   ├── plugins/
+│       │   ├── middleware/
+│       │   ├── jobs/
+│       │   ├── config/
+│       │   ├── app.ts
+│       │   └── server.ts
+│       └── vercel.json
+│
+├── packages/
+│   ├── domain/
+│   ├── types/
+│   ├── validation/
+│   ├── database-cloud/
+│   ├── database-local/
+│   ├── sync-protocol/
+│   ├── api-client/
+│   ├── constants/
+│   └── config/
+│
+├── tests/
+│   ├── integration/
+│   ├── sync/
+│   ├── e2e-web/
+│   └── e2e-native/
+│
+├── docs/
+├── .github/workflows/
+├── .env.example
+├── .gitignore
+├── AGENTS.md
+├── README.md
+├── turbo.json
+├── pnpm-workspace.yaml
+└── package.json
+```
+
+Adjust implementation-specific directory details when required by the selected framework versions, but preserve the overall architecture.
+
+## 8. Approved UI/UX Design
+
+The attached TutorFlow mobile UI reference image is the officially approved visual direction for this project.
+
+Treat this image as the primary design reference. Do not replace it with a generic dashboard template or introduce an unrelated visual identity.
+
+The application must have a premium, modern, dark, sea-green productivity application aesthetic.
+
+### Visual Direction
+
+- Deep dark teal-black backgrounds
+- Sea-green and emerald primary accents
+- Subtle teal gradients
+- Soft, layered surfaces
+- Minimal borders
+- Rounded modern cards
+- Clean typography
+- Modern outline and duotone icons
+- Consistent visual hierarchy
+- Generous spacing
+- Native mobile interaction patterns
+- Subtle wave-inspired visual elements on onboarding and authentication screens
+
+Avoid excessive glassmorphism, heavy shadows, distracting gradients, unnecessary decoration, and overly saturated neon colors.
+
+### Design Tokens
+
+Use the following as initial design tokens and refine them to closely match the approved reference.
+
+```text
+Background:          #061312
+Surface:             #0C1D1B
+Elevated Surface:    #122724
+Primary:             #19D9B1
+Primary Dark:        #0B9F85
+Primary Light:       #5CE8CD
+Primary Muted:       #103D35
+Border:              #1C3530
+
+Text Primary:        #F2F8F6
+Text Secondary:      #A0B8B2
+Text Muted:          #708A84
+
+Success:             #24D6A1
+Warning:             #F4B860
+Error:               #F26D78
+Information:         #60A5FA
+```
+
+Create semantic theme tokens rather than hardcoding colors throughout components.
+
+### Typography
+
+Use Inter or a visually equivalent lightweight, modern sans-serif typeface.
+
+Typography scale:
+
+```text
+Display:       32
+Heading 1:     28
+Heading 2:     24
+Heading 3:     20
+Title:         18
+Body:          16
+Body Small:    14
+Caption:       12
+```
+
+Use native density-independent units and respect system font scaling.
+
+### Spacing and Layout
+
+Use a consistent 4-point/8-point spacing system.
+
+```text
+4, 8, 12, 16, 20, 24, 32, 40, 48
+```
+
+- Standard horizontal screen padding: 20
+- Card padding: 16–20
+- Card radius: 16–20
+- Button radius: 12–16
+- Minimum interactive touch target: 44–48
+- Proper safe-area handling
+- Responsive layouts across small and large phones
+- Keyboard-aware forms
+- Tablet-compatible layouts where practical
+
+### Icons
+
+Use Lucide React Native as the primary icon system.
+
+- Consistent stroke widths
+- Consistent icon sizes
+- Rounded visual appearance
+- Active icons highlighted using sea-green
+- Inactive icons use muted foreground colors
+- Avoid emoji as functional navigation icons
+
+### Animations and Transitions
+
+Use React Native Reanimated and Gesture Handler for smooth, native-feeling interactions.
+
+Implement:
+
+- Smooth screen transitions
+- Shared layout transitions where supported
+- Animated bottom tab indicators
+- Card press feedback
+- Button press animations
+- Animated progress indicators
+- Expandable cards
+- Smooth calendar transitions
+- Animated segmented controls
+- Bottom sheet transitions
+- Skeleton loading animations
+- Animated chart transitions
+- Swipe gestures where appropriate
+- Subtle haptic feedback
+- Smooth success and error feedback
+
+Use approximately 150–300ms transitions for common interactions. Prefer spring-based animation for natural interactive movement.
+
+Target smooth 60 FPS interaction on typical supported devices.
+
+Respect reduced-motion accessibility preferences.
+
+Animations must not delay local database writes or block essential user actions.
+
+### Theme Support
+
+- Dark theme is the primary and default theme.
+- Implement a consistent light theme.
+- Support system theme selection.
+- Persist the selected theme.
+- Ensure accessible contrast in both themes.
+
+## 9. Complete Screen Inventory
+
+Implement every required screen, not just the dashboard.
+
+### Onboarding and Authentication
+
+- Splash screen
+- Onboarding flow
+- Sign-in
+- Sign-up
+- Forgot password
+- Password reset handling
+- Email verification
+- Initial tutor profile setup
+
+### Dashboard
+
+- Home dashboard
+- Today's schedule
+- Upcoming classes
+- Active student count
+- Completed class count
+- Monthly collected tuition
+- Outstanding tuition
+- Income overview
+- Quick actions
+- Offline and synchronization status
+
+### Students
+
+- Student list
+- Student search and filters
+- Add student
+- Edit student
+- Student details
+- Guardian details
+- Subject management
+- Student schedule
+- Student attendance history
+- Student payment history
+- Academic progress
+- Archive or discontinue student
+
+### Scheduling
+
+- Daily calendar
+- Weekly calendar
+- Monthly calendar
+- Create recurring schedule
+- Edit schedule
+- Class session details
+- Reschedule class
+- Cancel class
+- Makeup class
+- Available time slots
+- Schedule conflict warning
+
+### Attendance
+
+- Attendance marking
+- Attendance history
+- Individual student attendance
+- Group attendance
+- Class completion
+- Class notes
+- Homework assignment
+
+### Billing and Payments
+
+- Payment dashboard
+- Pending payments
+- Paid payments
+- Overdue payments
+- Invoice list
+- Invoice details
+- Collect payment
+- Partial payment
+- Advance payment
+- Payment history
+- Payment receipt
+- Billing configuration
+- Discount and adjustment management
+
+### Academic Management
+
+- Syllabus tracking
+- Homework list
+- Homework details
+- Add homework
+- Exam list
+- Exam details
+- Record marks
+- Student performance
+- Progress reports
+
+### Expenses and Reports
+
+- Expense dashboard
+- Add expense
+- Edit expense
+- Expense categories
+- Income reports
+- Expense reports
+- Monthly financial reports
+- Student-wise earnings
+- Outstanding balance report
+- PDF and CSV export
+
+### Notifications and Settings
+
+- Notification center
+- Notification preferences
+- Profile
+- Edit profile
+- Appearance
+- Language
+- Currency
+- Sync status
+- Data recovery
+- Backup and export
+- Biometric lock
+- Privacy
+- About
+- Logout confirmation
+
+Every screen must include appropriate loading, empty, error, offline, and success states.
+
+Use reusable components instead of creating duplicate UI implementations.
+
+## 10. Navigation Architecture
+
+Use Expo Router.
+
+Primary bottom navigation:
+
+```text
+Home
+Students
+Schedule
+Payments
+More
+```
+
+The More section must provide access to:
+
+- Attendance
+- Academics
+- Expenses
+- Reports
+- Notifications
+- Settings
+
+Use stack navigation for details and forms.
+
+Use bottom sheets for appropriate quick actions, filters, confirmations, and contextual menus.
+
+Implement Android hardware back behavior and native navigation gestures correctly.
+
+## 11. Student Management Requirements
+
+Each student profile must support:
+
+- Full name
+- Optional profile photo
+- Phone number
+- Guardian information
+- School or institution
+- Class or grade
+- Multiple subjects
+- Address
+- Optional location reference
+- Tuition start date
+- Tuition type
+- Individual or group tuition
+- Monthly fee
+- Billing method
+- Weekly class frequency
+- Session duration
+- Preferred class days
+- Notes
+- Active, paused, archived, or discontinued status
+
+Implement complete offline CRUD.
+
+Support student search, sorting, filtering, and archiving.
+
+Financial history must remain available after a student is archived.
+
+## 12. Scheduling and Attendance Requirements
+
+Implement recurring tuition schedules.
+
+Support:
+
+- Multiple classes per day
+- Weekly recurring schedules
+- Custom class duration
+- Schedule exceptions
+- Holiday handling
+- Class cancellation
+- Class rescheduling
+- Makeup classes
+- Travel buffer
+- Schedule conflict detection
+- Available time slots
+
+Class session statuses:
+
+```text
+Scheduled
+Completed
+Absent
+Cancelled
+Rescheduled
+```
+
+Support attendance records, lesson topics, class notes, homework, and actual class duration.
+
+Recurring schedule edits must not incorrectly modify historical completed classes.
+
+Store timestamps consistently and handle timezone conversion correctly.
+
+Default timezone:
+
+```text
+Asia/Dhaka
+```
+
+Allow users to change their timezone.
+
+## 13. Billing and Financial Requirements
+
+This is one of the application's most important modules.
+
+Support three billing models:
+
+1. Calendar-month billing.
+2. Joining-date-based monthly billing.
+3. Class-based billing.
+
+Example:
+
+A student starts tuition on December 12 with a monthly fee of BDT 5,000. The application must correctly calculate that student's billing periods and payment due dates according to the configured billing method.
+
+Handle month-end dates, leap years, shortened months, paused tuition, and billing plan changes.
+
+Automatically identify:
+
+- Upcoming payments
+- Due payments
+- Overdue payments
+- Partially paid invoices
+- Fully paid invoices
+- Advance balances
+- Previous outstanding balances
+
+Support:
+
+- Partial payments
+- Advance payments
+- Discounts
+- Adjustments
+- Previous dues
+- Payment allocation
+- Payment receipts
+- Payment reversals
+
+Payment methods:
+
+```text
+Cash
+bKash
+Nagad
+Bank Transfer
+Other
+```
+
+Default currency:
+
+```text
+BDT
+```
+
+Store financial values using integer minor units. Never use floating-point arithmetic for financial calculations.
+
+Use an immutable financial ledger for confirmed payments.
+
+Do not silently overwrite or delete confirmed payment records. Use auditable reversal or adjustment records.
+
+Prevent duplicate invoices using deterministic billing period identifiers and database uniqueness constraints.
+
+Prevent duplicate payments caused by synchronization retries.
+
+Core billing and due-date calculations must work offline.
+
+Do not depend exclusively on Vercel Cron for invoice generation. Implement deterministic, idempotent catch-up processing when the app opens, synchronization runs, or scheduled processing becomes available.
+
+## 14. Offline-First Synchronization
+
+Use WatermelonDB's synchronization protocol.
+
+Do not create a completely independent synchronization engine.
+
+The mobile application must:
+
+- Read data from the local database.
+- Write data locally before contacting the backend.
+- Update the UI immediately after successful local persistence.
+- Track pending changes.
+- Preserve pending changes across application restarts.
+- Automatically synchronize when connectivity returns.
+- Display meaningful synchronization status.
+
+Implement:
+
+```http
+GET /api/v1/sync/pull
+POST /api/v1/sync/push
+```
+
+Follow WatermelonDB's documented pull/push contract and synchronization ordering.
+
+Implement server-side change tracking without PostgreSQL logical replication.
+
+Requirements:
+
+- Consistent server-generated synchronization checkpoints.
+- Transactionally consistent pull snapshots.
+- Atomic push operations.
+- Correct created, updated, and deleted record handling.
+- Tombstone-based deletion tracking.
+- Migration-aware synchronization.
+- Idempotent operation processing.
+- Tenant-scoped synchronization.
+- Retry with exponential backoff and jitter.
+- Single active synchronization operation per local database.
+- Safe handling of interrupted synchronization.
+- Safe handling of expired authentication tokens.
+- Explicit conflict resolution policies.
+- Safe handling of concurrent device changes.
+
+Do not rely solely on client timestamps for synchronization ordering.
+
+Ensure server-side checkpoint generation cannot silently skip concurrent committed changes.
+
+Use compatible globally unique record identifiers across local and cloud databases.
+
+### Synchronization Triggers
+
+Trigger synchronization on:
+
+- Application launch
+- Foreground resume
+- Network reconnection
+- Local data changes, with debouncing
+- Manual synchronization
+- Best-effort OS background execution
+
+Background execution is not guaranteed when the application is force-closed. Do not claim otherwise.
+
+### Conflict Resolution
+
+Define entity-specific conflict policies.
+
+- Student profile changes: compatible field-level reconciliation.
+- Scheduling changes: explicit conflict validation.
+- Attendance: validated status transitions.
+- Financial records: immutable operations and idempotency.
+- Deleted records: prevent accidental resurrection.
+
+Never apply a generic last-write-wins strategy to financial transactions.
+
+## 15. Database Architecture
+
+Create separate local and cloud database schemas with shared domain definitions.
+
+Initial cloud tables should include:
+
+```text
+users
+devices
+user_settings
+
+students
+guardians
+student_guardians
+subjects
+student_subjects
+student_groups
+student_group_members
+
+schedules
+schedule_exceptions
+class_sessions
+attendance_records
+class_notes
+
+billing_plans
+billing_cycles
+invoices
+invoice_items
+payments
+payment_allocations
+payment_adjustments
+
+syllabus_items
+homework
+exams
+exam_results
+
+expenses
+expense_categories
+
+notifications
+notification_preferences
+push_tokens
+
+sync_metadata
+sync_tombstones
+processed_operations
+scheduled_jobs
+audit_logs
+```
+
+Add appropriate primary keys, foreign keys, indexes, uniqueness constraints, check constraints, and transactional boundaries.
+
+All tutor-owned records must be scoped to the authenticated tutor or tenant.
+
+Use database migrations. Do not manually modify production schemas outside the migration process.
+
+Keep sensitive authentication information out of application data tables.
+
+## 16. Backend API Requirements
+
+Use versioned REST endpoints.
+
+```text
+/api/v1/auth
+/api/v1/users
+/api/v1/students
+/api/v1/guardians
+/api/v1/subjects
+/api/v1/groups
+/api/v1/schedules
+/api/v1/sessions
+/api/v1/attendance
+/api/v1/billing
+/api/v1/invoices
+/api/v1/payments
+/api/v1/expenses
+/api/v1/academics
+/api/v1/reports
+/api/v1/notifications
+/api/v1/sync/pull
+/api/v1/sync/push
+/api/v1/devices
+/api/v1/settings
+/api/v1/health
+```
+
+Organize modules using:
+
+```text
+routes
+schemas
+services
+repositories
+types
+tests
+```
+
+Share business rules between direct API operations and synchronization operations.
+
+Use consistent API error responses, request validation, structured logging, and OpenAPI documentation.
+
+The health endpoint must not perform unnecessary database queries.
+
+## 17. Authentication and Security
+
+Use Firebase Authentication.
+
+Initially implement email/password authentication. Add Google Sign-In after verifying native integration and configuration.
+
+Requirements:
+
+- Verify Firebase ID tokens on the backend.
+- Never trust client-provided user identifiers for authorization.
+- Enforce ownership and tenant isolation on every protected operation.
+- Persist authenticated sessions securely.
+- Allow previously authenticated users to access their local data offline.
+- Require connectivity for first-time authentication.
+- Refresh authentication tokens before cloud synchronization.
+- Isolate local databases between different accounts.
+- Prevent account switching from exposing another tutor's data.
+- Protect against injection and malformed input.
+- Validate all synchronization payloads.
+- Apply appropriate request size limits.
+- Prevent sensitive information from appearing in logs.
+- Use HTTPS in production.
+- Protect scheduled-job endpoints using server-side secrets.
+- Document local data-at-rest protection and its limitations.
+
+If a user attempts to log out while unsynchronized changes exist, show a clear warning and provide a safe resolution. Never silently destroy pending data.
+
+Student and guardian data must be treated as sensitive personal information.
+
+## 18. Notification Requirements
+
+Implement native local notifications for:
+
+- Upcoming classes
+- Daily class schedule
+- Attendance reminders
+- Upcoming tuition payments
+- Due payments
+- Overdue payments
+- Rescheduled classes
+- Cancelled classes
+
+Local notifications must work without internet after they have been scheduled.
+
+Reconcile scheduled notifications whenever relevant local records change.
+
+Prevent duplicate notifications.
+
+Handle timezone changes and notification permissions.
+
+Respect platform limits on scheduled notifications.
+
+Use a rolling scheduling window where necessary.
+
+Implement remote push notifications as an additional capability, not a dependency for core offline reminders.
+
+Do not implement paid SMS or WhatsApp APIs without approval.
+
+## 19. Vercel Deployment Requirements
+
+Host the Fastify backend on Vercel.
+
+Use the officially supported Fastify deployment approach for the selected framework version.
+
+The backend must be compatible with serverless execution.
+
+Do not depend on:
+
+- Permanent background processes
+- Persistent in-memory job queues
+- Always-running node-cron processes
+- Permanent local file storage
+- Persistent WebSocket servers
+- Artificial keep-alive requests
+
+Use PostgreSQL-backed persistent job records and idempotent scheduled processing.
+
+Use Vercel Cron only within the available plan limits.
+
+Design catch-up processing for missed scheduled jobs.
+
+Use a Neon-compatible database connection strategy appropriate for serverless execution and transactional synchronization.
+
+Avoid unnecessary database polling that prevents Neon from scaling down.
+
+Before deploying, verify Vercel plan eligibility. Do not assume commercial tuition management or future SaaS usage qualifies for the Hobby plan.
+
+## 20. Native Development Constraints
+
+My local computer runs Linux and has limited RAM.
+
+I do not currently have:
+
+- Android Studio
+- Android SDK
+- Android emulator
+- A physical Android testing device
+
+Do not install Android Studio, Android SDK, heavyweight emulators, or unnecessary system-level development tools.
+
+Use:
+
+- Expo Web for daily visual development.
+- Browser-compatible database adapters for development preview.
+- Automated unit and integration tests.
+- Playwright for browser testing.
+- EAS Build for native compilation.
+- Cloud-based native device testing.
+- Maestro and Firebase Test Lab where compatible and available.
+
+WatermelonDB requires native integration. Do not assume Expo Go supports it.
+
+Verify the compatibility of:
+
+- Expo SDK
+- React Native version
+- React Native New Architecture
+- WatermelonDB
+- Browser adapter
+- NativeWind
+- React Native Reanimated
+- EAS Build
+
+Perform a compatibility proof of concept before implementing the complete application.
+
+If the chosen browser database adapter cannot accurately support the required functionality, document the limitation and propose a compatible development adapter without silently changing the production database architecture.
+
+Browser tests must not be presented as proof that native SQLite, background tasks, notifications, or biometrics work correctly.
+
+## 21. Application Size and Performance
+
+A previous small React Native application exceeded 300 MB. Avoid repeating that problem.
+
+Use:
+
+- Hermes
+- Production release builds
+- Android App Bundle for Play Store distribution
+- ARM64 release APK where appropriate
+- R8 minification
+- Resource shrinking
+- Optimized native dependencies
+- Compressed images
+- Lightweight fonts
+- Tree-shaking where supported
+- Efficient database queries
+- Virtualized lists
+- Indexed database columns
+- Incremental synchronization
+- Efficient React rendering
+
+Performance targets:
+
+```text
+ARM64 release APK:       40 MB or less
+Play Store download:     25 MB or less
+Cold startup:            Approximately 2 seconds or less
+Typical local CRUD:      Approximately 100ms or less
+Smooth interactions:     60 FPS target
+Core offline features:   Fully functional
+```
+
+These are engineering targets, not guaranteed outcomes.
+
+Measure actual release artifacts and runtime performance.
+
+Distinguish download size, APK size, installed application size, and development build size.
+
+Do not report unmeasured performance claims as verified results.
+
+## 22. EAS Build Configuration
+
+Configure separate build profiles:
+
+```text
+development
+preview
+production
+```
+
+Development:
+
+- Custom development client
+- Native module testing
+- Cloud-based compilation
+
+Preview:
+
+- Installable Android APK
+- Internal testing
+- Appropriate emulator or device architecture
+
+Production:
+
+- Optimized release build
+- Android App Bundle
+- Appropriate signing configuration
+- Production environment variables
+
+Configure release optimizations according to the selected Expo SDK's supported configuration.
+
+Do not consume unnecessary cloud build quotas.
+
+Do not purchase Apple Developer or Google Play accounts without approval.
+
+## 23. Testing Requirements
+
+Implement meaningful automated tests throughout development.
+
+### Unit Tests
+
+Test:
+
+- Billing periods
+- Due-date calculation
+- Financial arithmetic
+- Payment allocation
+- Schedule recurrence
+- Schedule conflicts
+- Attendance transitions
+- Timezone conversion
+- Validation schemas
+- Domain business rules
+
+### Backend Integration Tests
+
+Test:
+
+- Authentication
+- Authorization
+- Tenant isolation
+- Database constraints
+- API validation
+- Transaction rollback
+- Duplicate payment prevention
+- Duplicate invoice prevention
+- Synchronization endpoints
+
+### Offline and Synchronization Tests
+
+Test:
+
+- Offline record creation
+- Offline updates
+- Offline deletion
+- Application restart with pending changes
+- Network reconnection
+- Interrupted synchronization
+- Duplicate requests
+- Lost server responses
+- Expired Firebase tokens
+- Multiple-device conflicts
+- Concurrent synchronization
+- Deleted record resurrection prevention
+- Partial transaction failure
+- Database schema migrations
+- Account switching
+- First-time synchronization
+- Financial reconciliation
+
+### Native Tests
+
+Test on actual or cloud-hosted native environments:
+
+- Native database persistence
+- Application startup
+- Notification scheduling
+- Background execution
+- Navigation gestures
+- Biometric authentication
+- Keyboard handling
+- Release build installation
+- Offline recovery
+
+Do not mark tests as passed unless they have actually executed successfully.
+
+Clearly distinguish passed, failed, skipped, and blocked tests.
+
+## 24. Documentation Requirements
+
+Create and maintain:
+
+```text
+AGENTS.md
+README.md
+docs/REQUIREMENTS.md
+docs/ARCHITECTURE.md
+docs/DESIGN_SYSTEM.md
+docs/SCREEN_INVENTORY.md
+docs/DATABASE.md
+docs/SYNC_PROTOCOL.md
+docs/API.md
+docs/SECURITY.md
+docs/TESTING.md
+docs/DEPLOYMENT.md
+docs/PERFORMANCE.md
+docs/DECISIONS.md
+docs/PROGRESS.md
+docs/BLOCKERS.md
+```
+
+The approved UI reference should be stored inside the project documentation or design-reference directory if the supplied attachment is accessible.
+
+`AGENTS.md` must contain persistent development instructions for future AI agents.
+
+`docs/PROGRESS.md` must contain:
+
+- Current milestone
+- Completed features
+- Remaining features
+- Tests executed
+- Test results
+- Known issues
+- Current blockers
+- Next implementation task
+- Relevant Git commit
+
+Update documentation after every meaningful implementation phase.
+
+## 25. Milestone-Based Execution
+
+### Milestone 0 — Compatibility Proof of Concept
+
+- Inspect local development environment.
+- Locate the Projects directory.
+- Verify Node.js and pnpm.
+- Verify technology compatibility.
+- Create minimal Expo and WatermelonDB integration.
+- Verify browser database adapter.
+- Verify local database CRUD.
+- Create minimal Fastify application.
+- Verify Neon and Firebase integration when credentials are available.
+- Implement a minimal synchronization proof of concept.
+- Verify EAS native build compatibility when authorized.
+- Document all findings.
+
+Do not proceed with an incompatible foundation.
+
+### Milestone 1 — Project Foundation
+
+- Initialize monorepo.
+- Configure shared packages.
+- Configure linting and formatting.
+- Configure TypeScript.
+- Create design tokens.
+- Create reusable UI components.
+- Configure navigation.
+- Implement authentication.
+- Create database schemas.
+- Configure CI/CD.
+- Create project documentation.
+
+### Milestone 2 — Offline-First Core
+
+- Implement WatermelonDB models.
+- Implement server synchronization protocol.
+- Implement synchronization manager.
+- Implement student CRUD.
+- Implement guardian management.
+- Implement offline status.
+- Implement retry handling.
+- Execute synchronization tests.
+
+### Milestone 3 — Scheduling and Attendance
+
+- Implement recurring schedules.
+- Implement calendar screens.
+- Implement class sessions.
+- Implement attendance.
+- Implement rescheduling and cancellation.
+- Implement conflict detection.
+- Implement makeup classes.
+
+### Milestone 4 — Billing and Finance
+
+- Implement billing models.
+- Implement billing cycle calculations.
+- Implement invoices.
+- Implement payment ledger.
+- Implement payment allocation.
+- Implement overdue calculations.
+- Implement expenses.
+- Implement receipts and financial exports.
+
+### Milestone 5 — Dashboard and Academics
+
+- Implement dashboard analytics.
+- Implement syllabus tracking.
+- Implement homework.
+- Implement examinations.
+- Implement marks and grades.
+- Implement student progress.
+- Implement financial reports.
+
+### Milestone 6 — Native Features
+
+- Implement local notifications.
+- Implement push notification support.
+- Implement background synchronization.
+- Implement biometric lock.
+- Implement haptic feedback.
+- Complete native interaction refinements.
+
+### Milestone 7 — Quality Assurance
+
+- Execute all available automated tests.
+- Perform offline edge-case testing.
+- Perform security review.
+- Perform accessibility review.
+- Perform UI consistency review.
+- Perform cloud native testing.
+- Measure release build size.
+- Optimize performance.
+- Fix discovered defects.
+
+### Milestone 8 — Production Preparation
+
+- Prepare Vercel deployment.
+- Prepare Neon production migrations.
+- Prepare Firebase configuration.
+- Configure production environment variables.
+- Prepare signed APK and AAB.
+- Prepare recovery documentation.
+- Produce final project status report.
+- Deploy or publish only when required credentials and authorization are available.
+
+## 26. Milestone Completion Rules
+
+Before marking any milestone complete:
+
+1. Implement its required functionality.
+2. Run relevant automated tests.
+3. Run TypeScript type checking.
+4. Run linting.
+5. Fix discovered errors.
+6. Verify the UI against the approved reference.
+7. Update documentation.
+8. Record remaining limitations.
+9. Create a meaningful Git commit.
+
+Do not use placeholder buttons, fake functionality, hardcoded production data, or incomplete API implementations to claim a feature is complete.
+
+Development seed data is permitted only when clearly separated from production data.
+
+## 27. Autonomous Working Rules
+
+- Continue implementation milestone by milestone without waiting for unnecessary confirmation.
+- Read existing files before editing.
+- Reuse existing components.
+- Avoid unnecessary dependencies.
+- Follow DRY, SOLID, separation of concerns, and appropriate simplicity.
+- Keep business logic independent of UI components.
+- Keep persistent application data inside the database, not Zustand.
+- Do not introduce architectural changes without documenting the reason.
+- Do not use paid services without approval.
+- Do not install heavyweight system tools.
+- Do not expose credentials.
+- Do not modify unrelated local projects.
+- Do not perform destructive database operations without approval.
+- Do not claim work was completed when it was not executed.
+- Do not hide failed tests.
+- Do not silently skip blocked features.
+- Preserve existing work between sessions.
+- Resume from documented progress after interruptions.
+- If credentials are missing, implement and test everything that can safely proceed, then request only the necessary configuration.
+
+## 28. Future Extensibility
+
+Prepare the architecture for future additions without implementing them prematurely:
+
+- Multi-tenant SaaS
+- Multiple tutors
+- Tutor teams
+- Guardian portal
+- Student portal
+- Dedicated web dashboard
+- Subscription management
+- Online payments
+- Google Calendar integration
+- WhatsApp integration
+- AI academic assistant
+- Dedicated background workers
+- Migration to a traditional backend hosting provider
+
+Do not overengineer the initial release for hypothetical requirements.
+
+## 29. Final Acceptance Criteria
+
+The project is considered ready for production review only when:
+
+- All required screens are implemented.
+- UI consistently matches the approved dark and sea-green design.
+- Core CRUD works offline.
+- Local data survives application restarts.
+- Synchronization works when internet returns.
+- Multiple-device synchronization is tested.
+- Payment duplication is prevented.
+- Billing calculations are verified.
+- Authentication and tenant isolation are verified.
+- Native notifications are tested.
+- Backend is compatible with Vercel.
+- Native release builds are successfully generated.
+- Actual application size is measured.
+- Automated tests are executed.
+- Documentation is complete.
+- Known limitations are explicitly reported.
+
+Any unverified native functionality must remain marked as unverified.
+
+## 30. Start Execution Now
+
+Begin by inspecting my local development environment and locating my existing Projects directory.
+
+Create the TutorFlow project inside that directory.
+
+Start with Milestone 0.
+
+Establish the compatibility proof of concept before proceeding to the full implementation.
+
+Use the attached approved TutorFlow UI image as the primary visual reference throughout development.
+
+Do not stop after creating a plan. Begin actual implementation and continue through the milestones as far as the available tools, permissions, credentials, and infrastructure allow.
+
+Maintain accurate progress documentation so the project can be resumed at any time.

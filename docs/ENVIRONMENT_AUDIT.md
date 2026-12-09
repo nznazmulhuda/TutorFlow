@@ -6,18 +6,18 @@ Date: 2026-12-09. Target: Nazmul’s local Ubuntu PC.
 
 Ubuntu 26.10, kernel 7.3.0-11-generic, x86_64, AMD Ryzen 7 5700G (8 cores / 16 threads), 6.6 GiB RAM (2.4 GiB available at scan), 4 GiB swap (2 GiB used), 64 GiB free on the NVMe root volume. Bash; standard user. The Projects directory existed; there was no TutorFlow directory. Initial execution sandbox was read-only and DNS-restricted; the scoped authorized command was required for project writes and registry access.
 
-| Tool | Baseline | Decision |
-| --- | --- | --- |
-| Node | 24.22.1 via nvm-managed path | Compatible, reused |
-| npm / pnpm / Corepack | 11.19.1 / 12.15.0 / 0.36.0 | Compatible, reused; pin pnpm |
-| Git / GitHub CLI | 2.55.0 / missing | Git reused; GitHub CLI optional |
-| curl / wget / unzip / zip | 8.20.0 / 1.25.0 / 6.00 / 3.0 | Reused |
-| Python / make / gcc / g++ / pkg-config | 3.14.8 / 4.4.1 / 15.3.0 / 15.3.0 / 2.5.1 | Reused; no native toolchain installs |
-| OpenSSL / Chrome | 4.0.3 / 158.0.8127.107 | Reused; HTTPS registry access verified |
-| PostgreSQL client/server | psql absent | Not needed; Neon driver runs from Node |
-| Expo CLI / Expo Doctor / Playwright | No global commands; browser exists | Install in the workspace; use existing Chrome |
-| EAS / Vercel / Firebase CLIs | No global commands | Run pinned on demand; cloud authentication pending |
-| Android build stack | Not needed for this new project | No new SDK, NDK, emulator, or JDK; leave old projects untouched |
+| Tool                                   | Baseline                                 | Decision                                                        |
+| -------------------------------------- | ---------------------------------------- | --------------------------------------------------------------- |
+| Node                                   | 24.22.1 via nvm-managed path             | Compatible, reused                                              |
+| npm / pnpm / Corepack                  | 11.19.1 / 12.15.0 / 0.36.0               | Compatible, reused; pin pnpm                                    |
+| Git / GitHub CLI                       | 2.55.0 / missing                         | Git reused; GitHub CLI optional                                 |
+| curl / wget / unzip / zip              | 8.20.0 / 1.25.0 / 6.00 / 3.0             | Reused                                                          |
+| Python / make / gcc / g++ / pkg-config | 3.14.8 / 4.4.1 / 15.3.0 / 15.3.0 / 2.5.1 | Reused; no native toolchain installs                            |
+| OpenSSL / Chrome                       | 4.0.3 / 158.0.8127.107                   | Reused; HTTPS registry access verified                          |
+| PostgreSQL client/server               | psql absent                              | Not needed; Neon driver runs from Node                          |
+| Expo CLI / Expo Doctor / Playwright    | No global commands; browser exists       | Install in the workspace; use existing Chrome                   |
+| EAS / Vercel / Firebase CLIs           | No global commands                       | Run pinned on demand; cloud authentication pending              |
+| Android build stack                    | Not needed for this new project          | No new SDK, NDK, emulator, or JDK; leave old projects untouched |
 
 PATH already resolves local nvm Node and pnpm. No shell profile changes. apt, snap and npm/pnpm are available. Baseline found no cloud auth tokens/configs among the checked variables and locations; do not infer a signed-in account from public website reachability. npm registry, Expo API, Vercel and Neon endpoints were reachable with scoped network permission. GitHub API returned HTTP 403 on the anonymous probe; this is not proof of an auth failure. Firebase public site was reachable. No cloud resources, paid services, or credentials were created.
 
@@ -27,7 +27,7 @@ Prefer one dev server and one browser test worker at a time. Plan for roughly 2 
 
 ## Gate
 
- Native SQLite, background execution, notifications, cloud credentials and deployment are separate checks. Never count prebuild or browser export as native validation.
+Native SQLite, background execution, notifications, cloud credentials and deployment are separate checks. Never count prebuild or browser export as native validation.
 
 ## Verified after setup
 
@@ -41,14 +41,16 @@ Prefer one dev server and one browser test worker at a time. Plan for roughly 2 
 
 ## Cloud access
 
-| Service | Observed |
-| --- | --- |
-| GitHub | Connected account verified as nznazmulhuda. Local Git works; no remote was created or pushed. |
-| Expo EAS | EAS CLI 28.2.0 ran from user npm cache; whoami confirmed not logged in. |
-| Vercel | CLI 68.9.0 ran from npm cache; whoami did not establish a signed-in session. No deploy. |
-| Firebase | CLI 15.38.1 ran from npm cache; no authorized accounts. No Firebase project or auth session was created. |
-| Neon | Public console reachable; no verified credentials or DATABASE_URL. No database created or modified. |
+| Service           | Observed                                                                                                                                                         |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub            | Connected account verified as nznazmulhuda. Local Git works; no remote was created or pushed.                                                                    |
+| Expo EAS          | EAS CLI 28.2.0 ran from user npm cache; whoami confirmed not logged in.                                                                                          |
+| Vercel            | CLI 68.9.0 ran from npm cache; whoami did not establish a signed-in session. No deploy.                                                                          |
+| Firebase          | CLI 15.38.1 ran from npm cache; no authorized accounts. No Firebase project or auth session was created.                                                         |
+| Neon              | Public console reachable; no verified credentials or DATABASE_URL. No database created or modified.                                                              |
 | Firebase Test Lab | Correct testing.googleapis.com and toolresults.googleapis.com hosts resolved and returned responses; no authenticated project, quota or device session verified. |
-| Maestro | Cloud runner route documented. No cloud run or quota verified. |
+| Maestro           | Cloud runner route documented. No cloud run or quota verified.                                                                                                   |
 
 **Final local readiness: READY WITH LIMITATIONS.** Native and authenticated cloud checks are open, so Milestone 0 is partial. First unblock the EAS sign-in for an authorized development build; verify free-tier eligibility before initiating anything billable. Do not advance to the full app while the native WatermelonDB gate remains unresolved.
+
+Current Expo state: authenticated as nazmulhudanahid; Free-plan quota confirmed and one Android compatibility build submitted. The earlier unauthenticated finding is retained above as the initial audit.
