@@ -1,14 +1,14 @@
-name: Android QA APK
+name: Android Emulator QA APK
 
 on:
   push:
-    branches: [qa/android-apk]
+    branches: [qa/android-emulator]
 
 permissions:
   contents: read
 
 concurrency:
-  group: tutorflow-android-qa
+  group: tutorflow-android-emulator-qa
   cancel-in-progress: true
 
 jobs:
@@ -71,7 +71,7 @@ jobs:
           fs.writeFileSync('app.json', JSON.stringify(config, null, 2) + '\n');
           NODE
           pnpm exec expo prebuild --platform android --no-install
-      - name: Sign and build a standalone ARM64 release APK
+      - name: Sign and build a standalone x86_64 release APK
         working-directory: apps/mobile/android
         env:
           QA_KEYSTORE_BASE64: ${{ secrets.QA_KEYSTORE_BASE64 }}
@@ -89,7 +89,7 @@ jobs:
           fi
           chmod 600 app/debug.keystore
           NODE_ENV=production ./gradlew :app:assembleRelease --no-daemon --max-workers=2 \
-            -PreactNativeArchitectures=arm64-v8a \
+            -PreactNativeArchitectures=x86_64 \
             -Pandroid.enableMinifyInReleaseBuilds=true \
             -Pandroid.enableShrinkResourcesInReleaseBuilds=true
       - name: Verify, measure and stage APK
@@ -107,15 +107,15 @@ jobs:
             exit 1
           fi
           abis=$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $3 ~ /\.so$/ {print $2}' | sort -u)
-          test "$abis" = arm64-v8a
+          test "$abis" = x86_64
           mkdir -p artifacts
-          name="TutorFlow-QA-arm64-${GITHUB_SHA:0:8}.apk"
+          name="TutorFlow-QA-emulator-x86_64-${GITHUB_SHA:0:8}.apk"
           cp "$apk" "artifacts/$name"
           (cd artifacts && sha256sum "$name" > "$name.sha256")
           printf 'APK: **%s** (%s bytes, %s)\n' "$name" "$(stat -c %s "$apk")" "$abis" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: TutorFlow-QA-ARM64
+          name: TutorFlow-QA-x86_64
           path: artifacts/
           if-no-files-found: error
           compression-level: 0
