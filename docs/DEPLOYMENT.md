@@ -4,7 +4,7 @@ This is the approved target, not a completion report. See [PROGRESS.md](PROGRESS
 
 Host the Fastify backend on Vercel.
 
-Use the officially supported Fastify deployment approach for the selected framework version.
+Use the bundled Fastify handler and Vercel Build Output API (see the Android test deployment below).
 
 The backend must be compatible with serverless execution.
 
@@ -72,7 +72,16 @@ Develop on `dev`. The `main` branch is reserved for reviewed production releases
 
 ## Android test API on Vercel Preview
 
-- Use the Fastify app in the monorepo's `apps/api` directory, with access to the shared workspace packages. Deploy `dev` to Preview and leave production `main` untouched.
+- Set Root Directory to `apps/api` and include files outside that directory so
+  Vercel sees the root lockfile and shared workspace packages. Deploy `dev`
+  to the test project and leave production `main` untouched.
+- Enable Corepack in Vercel so it uses the repo's pinned pnpm. The checked-in
+  API `vercel.json` selects Other and runs `pnpm run build`. Leave any
+  conflicting dashboard Build Command or Output Directory overrides off.
+- `pnpm --filter @tutorflow/api build` produces a standalone Node 24 Fastify
+  function under `apps/api/.vercel/output`. The shared validation package
+  is bundled as JavaScript, so the deployed function does not resolve
+  workspace TypeScript files at runtime. Do not commit the generated output.
 - Use the migrated Neon **development** branch for `DATABASE_URL`. Leave `TUTORFLOW_ENABLE_SYNC` unset or off for the initial sign-in test.
 - Set `FIREBASE_PROJECT_ID` to the Android client's matching Firebase project. Use configured ADC where available. If no hosted ADC is available, `FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON` accepts the contents of a matching dev service-account JSON as a server-only secret. Prefer a dedicated minimum-permission dev Firebase Auth service account. Do not copy the PC credential path into Vercel or place server credentials in Expo.
 - Preview protection must allow the Android client to reach this API without a Vercel browser sign-in; do not embed a Vercel bypass token in the APK. Keep Firebase authentication on the protected application endpoints.
