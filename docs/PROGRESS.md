@@ -50,3 +50,5 @@
 - Billing is not yet exposed in the UI or synced. Payment ledger, invoice and payment controls, optional explicit proration/adjustments, receipts, expenses, and export are pending. Partial cycles at a plan switch are not silently priced. No real invoices were created by development checks.
 
 - Added an append-only local payment ledger and additive billing database migration. A recorded payment may be allocated to its student's invoices; unallocated money is tracked as an advance. Retrying an identical command does not add another entry. An explained reversal restores balances without deleting the original entry. These are bookkeeping records, not money transfers. Payment entry and receipt UI, applying existing advances, discounts/adjustments, expenses, exports, and browser migration QA remain pending.
+
+- The Expo Web Payments screen now lets tutors select a student, set a local billing plan, catch up closed invoice periods, review due/overdue balances and advances, and record or reverse an offline payment. It only records money already received. Full interaction and migration QA, receipt/export, adjustments, expenses, and cloud sync are still open.
