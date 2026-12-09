@@ -13,3 +13,6 @@ test-results/
 .DS_Store
 
 apps/mobile/dist-profile-fixture/
+
+# Server-only Firebase credential exports
+/firebase-admin*.json
