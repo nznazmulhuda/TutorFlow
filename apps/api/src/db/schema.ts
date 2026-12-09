@@ -1,0 +1,114 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  check,
+  date,
+  foreignKey,
+  index,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+} from 'drizzle-orm/pg-core';
+
+export const studentStatus = pgEnum('student_status', [
+  'active',
+  'paused',
+  'archived',
+  'discontinued',
+]);
+
+export const users = pgTable('users', {
+  id: text('id').primaryKey(), // UID from the verified Firebase token.
+  displayName: text('display_name').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+function tutorId() {
+  return text('tutor_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' });
+}
+
+function updatedAt() {
+  return timestamp('updated_at', { withTimezone: true }).notNull().defaultNow();
+}
+
+export const userSettings = pgTable(
+  'user_settings',
+  {
+    tutorId: tutorId().primaryKey(),
+    timezone: text('timezone').notNull().default('Asia/Dhaka'),
+    currency: text('currency').notNull().default('BDT'),
+    updatedAt: updatedAt(),
+  },
+  (row) => [check('user_settings_currency', sql`${row.currency} = 'BDT'`)],
+);
+
+export const students = pgTable(
+  'students',
+  {
+    tutorId: tutorId(),
+    id: text('id').notNull(),
+    fullName: text('full_name').notNull(),
+    phone: text('phone'),
+    institution: text('institution'),
+    grade: text('grade'),
+    address: text('address'),
+    enrollmentDate: date('enrollment_date'),
+    monthlyFeeMinor: bigint('monthly_fee_minor', { mode: 'number' }),
+    notes: text('notes'),
+    status: studentStatus('status').notNull().default('active'),
+    updatedAt: updatedAt(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.id] }),
+    index('students_status_by_tutor').on(row.tutorId, row.status),
+    check('students_nonblank_name', sql`char_length(btrim(${row.fullName})) > 0`),
+    check('students_safe_fee', sql`${row.monthlyFeeMinor} between 0 and 9007199254740991`),
+  ],
+);
+
+export const guardians = pgTable(
+  'guardians',
+  {
+    tutorId: tutorId(),
+    id: text('id').notNull(),
+    fullName: text('full_name').notNull(),
+    phone: text('phone'),
+    updatedAt: updatedAt(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.id] }),
+    check('guardians_nonblank_name', sql`char_length(btrim(${row.fullName})) > 0`),
+  ],
+);
+
+export const studentGuardians = pgTable(
+  'student_guardians',
+  {
+    tutorId: tutorId(),
+    id: text('id').notNull(),
+    studentId: text('student_id').notNull(),
+    guardianId: text('guardian_id').notNull(),
+    relationship: text('relationship'),
+    updatedAt: updatedAt(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.id] }),
+    // Including tutor_id in both references prevents cross-tutor membership.
+    foreignKey({
+      name: 'student_guardians_student_tenant_fk',
+      columns: [row.tutorId, row.studentId],
+      foreignColumns: [students.tutorId, students.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'student_guardians_guardian_tenant_fk',
+      columns: [row.tutorId, row.guardianId],
+      foreignColumns: [guardians.tutorId, guardians.id],
+    }).onDelete('restrict'),
+    index('student_guardians_by_student').on(row.tutorId, row.studentId),
+    index('student_guardians_by_guardian').on(row.tutorId, row.guardianId),
+  ],
+);

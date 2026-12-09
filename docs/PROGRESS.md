@@ -18,3 +18,11 @@
 - Added a fail-closed Firebase Admin token-verification boundary and local tests for missing, revoked, verified and unconfigured sessions. The real Firebase/Neon/Vercel integration remains unverified.
 - Milestone 0 is not marked fully accepted until the pending native/cloud verification is resolved or explicitly scoped. Continue compatible foundation work without making production data or deployment changes.
 - Added shared Zod validation as foundation work: Dhaka/BDT defaults, verified time zone, date-only input, and safe integer minor units; spoofed ownership fields are rejected. Three new unit tests passed.
+
+## 9 December: Browser-first development
+
+- User deferred Android builds and will test using Expo Web on the Ubuntu desktop. The scheduled Android check is disabled; no new build is requested. Native compile and device behavior are not browser acceptance criteria for the current work.
+- Expo Web served the compatibility probe at `http://localhost:8081`. This is a development preview, not the finished dashboard or a public deployment.
+- Added the first typed Drizzle schema for tutor settings, students, guardians and their links, with tenant-aware primary and foreign keys. Schema metadata tests verify composite references and safe defaults; migration generation, actual PostgreSQL enforcement, and live cloud integration remain to be verified.
+- Added a browser sign-in preview using the approved dark teal tokens and Firebase email/password session adapter. Registration, sign-in, verification, password reset and sign-out use the Firebase SDK when configured; without configuration no credentials are accepted and no provider requests are sent.
+- Browser export, strict TypeScript, lint, local unit and sync tests passed. Chrome verified offline CRUD and the unconfigured sign-in route at 390px and 1440px. The authenticated flow, tutor profile setup, primary tabs, and live Firebase/Neon/Vercel verification are not yet complete.

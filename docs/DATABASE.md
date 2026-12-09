@@ -60,4 +60,4 @@ Use database migrations. Do not manually modify production schemas outside the m
 
 Keep sensitive authentication information out of application data tables.
 
-Only the synthetic local probe schema is implemented at this stage.
+The synthetic local probe and typed Drizzle tables for users, settings, students, guardians and their links are implemented. The cloud schema has not been migrated or exercised against Neon. Local student models and production sync endpoints are not yet implemented.

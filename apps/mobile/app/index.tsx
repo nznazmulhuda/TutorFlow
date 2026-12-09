@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { Button } from '../src/button';
@@ -57,6 +58,14 @@ export default function CompatibilityScreen() {
         <Text accessibilityLiveRegion="polite" className="text-emerald-50">
           {rows ? probeLabel(rows.length) : 'Opening storage…'}
         </Text>
+        {Platform.OS === 'web' && (
+          <Link
+            href="/sign-in"
+            className="self-start py-3 text-base font-semibold text-emerald-200 underline"
+          >
+            Preview sign-in
+          </Link>
+        )}
         {current && <Text className="text-emerald-50">{current.label}</Text>}
         {error && (
           <Text accessibilityRole="alert" className="text-red-200">
