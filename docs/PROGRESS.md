@@ -54,3 +54,5 @@
 - The Expo Web Payments screen now lets tutors select a student, set a local billing plan, catch up closed invoice periods, review due/overdue balances and advances, and record or reverse an offline payment. It only records money already received. Full interaction and migration QA, receipt/export, adjustments, expenses, and cloud sync are still open.
 
 - Payments now has a local receipt preview with a stable reference and reversal status, a text receipt download, and a selected-student CSV statement. Exports run in the browser without network calls; the CSV omits free-form notes and guards formula-like cells. Focused synthetic tests cover exact decimal formatting, student scoping, CSV quoting, and reversals. Expenses, credits and adjustments, and full browser QA remain open.
+
+- Invoices now support reasoned discount, credit, and debit entries in the local append-only ledger. Reductions cannot erase money already applied to an invoice. A full waiver is not counted as cash received. Payments and CSV statements display adjustments without rewriting the source invoice. Expenses, allocating existing advance balances, and full browser QA still remain.

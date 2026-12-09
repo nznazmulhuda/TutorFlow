@@ -94,3 +94,63 @@ test('reversal reopens the invoice and removes advance without deleting the orig
     /already reversed/,
   );
 });
+
+test('invoice adjustments are scoped, audited, and cannot reduce a cash allocation', () => {
+  const paid = nextLedgerEvent(payment, [invoice], [])!;
+  const adjustment = {
+    kind: 'adjustment',
+    id: 'discount1',
+    studentId: 'student1',
+    on: '2026-12-03',
+    invoiceKey: invoice.key,
+    adjustmentType: 'discount',
+    amountMinor: 20_000,
+    reason: 'Agreed fee reduction',
+  } satisfies LedgerCommand;
+  const entry = nextLedgerEvent(adjustment, [invoice], [paid])!;
+  expect(
+    ledgerStatement('student1', [invoice], [paid, entry], adjustment.on).invoices[0],
+  ).toMatchObject({
+    amountMinor: 50_000,
+    totalMinor: 30_000,
+    paidMinor: 30_000,
+    balanceMinor: 0,
+    adjustmentMinor: -20_000,
+  });
+  expect(nextLedgerEvent(adjustment, [invoice], [paid, entry])).toBeNull();
+  expect(() => nextLedgerEvent({ ...adjustment, amountMinor: 20_001 }, [invoice], [paid])).toThrow(
+    /outstanding/,
+  );
+  expect(() => nextLedgerEvent({ ...adjustment, studentId: 'other' }, [invoice], [])).toThrow(
+    /not available/,
+  );
+  const debit = nextLedgerEvent(
+    { ...adjustment, id: 'debit1', adjustmentType: 'debit', amountMinor: 5_000 },
+    [invoice],
+    [paid, entry],
+  )!;
+  expect(
+    ledgerStatement('student1', [invoice], [paid, entry, debit], adjustment.on).invoices[0]
+      ?.balanceMinor,
+  ).toBe(5_000);
+});
+
+test('a full waiver is not shown as a cash payment', () => {
+  const event = nextLedgerEvent(
+    {
+      kind: 'adjustment',
+      id: 'waiver',
+      studentId: invoice.studentId,
+      on: '2026-12-03',
+      invoiceKey: invoice.key,
+      adjustmentType: 'credit',
+      amountMinor: invoice.amountMinor,
+      reason: 'Fee waived',
+    },
+    [invoice],
+    [],
+  )!;
+  expect(
+    ledgerStatement(invoice.studentId, [invoice], [event], '2026-12-03').invoices[0],
+  ).toMatchObject({ paymentStatus: 'waived', dueStatus: 'settled', paidMinor: 0, balanceMinor: 0 });
+});

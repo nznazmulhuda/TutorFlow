@@ -104,6 +104,22 @@ export function studentBillingCsv(
         reversed.has(event.id) ? 'reversed' : 'recorded',
         '',
       ]);
+    } else if (event.kind === 'adjustment') {
+      rows.push([
+        'Adjustment',
+        student.name,
+        'TF-' + event.id,
+        event.on,
+        '',
+        '',
+        '',
+        'BDT',
+        decimalBdt(event.amountMinor),
+        '',
+        '',
+        event.adjustmentType,
+        event.invoiceKey,
+      ]);
     } else {
       rows.push([
         'Reversal',

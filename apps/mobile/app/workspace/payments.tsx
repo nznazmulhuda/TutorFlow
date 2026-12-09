@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { createWallClock, studentBillingCsv } from '@tutorflow/validation';
+import { AdjustmentForm, adjustmentLabels } from '../../src/billing/adjustment-form';
 import { Card, Choice, taka } from '../../src/billing/controls';
 import { PaymentForm, PlanForm, planNames } from '../../src/billing/forms';
 import { downloadLocalFile, Receipt } from '../../src/billing/receipt';
@@ -16,7 +17,8 @@ type Invoice = Statement['invoices'][number];
 type Form =
   | { kind: 'plan' }
   | { kind: 'payment'; invoice?: Invoice }
-  | { kind: 'reversal'; paymentId: string };
+  | { kind: 'reversal'; paymentId: string }
+  | { kind: 'adjustment'; invoice: Invoice };
 
 function StudentBilling({
   student,
@@ -145,9 +147,11 @@ function StudentBilling({
               ? 'Billing plan'
               : form.kind === 'reversal'
                 ? 'Reverse payment record'
-                : form.invoice
-                  ? 'Record invoice payment'
-                  : 'Record advance'
+                : form.kind === 'adjustment'
+                  ? 'Adjust invoice'
+                  : form.invoice
+                    ? 'Record invoice payment'
+                    : 'Record advance'
           }
         >
           {form.kind === 'plan' ? (
@@ -157,6 +161,17 @@ function StudentBilling({
               save={async (plan) => {
                 await store.addBillingPlan(student.id, plan);
                 await refresh('Billing plan saved.');
+              }}
+            />
+          ) : form.kind === 'adjustment' ? (
+            <AdjustmentForm
+              today={today}
+              studentId={student.id}
+              invoice={form.invoice}
+              close={() => setForm(undefined)}
+              save={async (entry) => {
+                await store.appendPayment(entry);
+                await refresh('Invoice adjustment recorded.');
               }}
             />
           ) : (
@@ -200,11 +215,13 @@ function StudentBilling({
                   color: invoice.dueStatus === 'overdue' ? palette.danger : palette.secondary,
                 }}
               >
-                {invoice.paymentStatus === 'paid'
-                  ? 'Paid'
-                  : invoice.paymentStatus === 'partial'
-                    ? 'Partially paid'
-                    : 'Unpaid'}{' '}
+                {invoice.paymentStatus === 'waived'
+                  ? 'Waived'
+                  : invoice.paymentStatus === 'paid'
+                    ? 'Paid'
+                    : invoice.paymentStatus === 'partial'
+                      ? 'Partially paid'
+                      : 'Unpaid'}{' '}
                 ·{' '}
                 {invoice.dueStatus === 'settled'
                   ? 'Settled'
@@ -218,6 +235,21 @@ function StudentBilling({
               <Text style={{ color: palette.text }}>
                 {taka(invoice.balanceMinor)} remaining of {taka(invoice.totalMinor)}
               </Text>
+              {!!invoice.adjustmentMinor && (
+                <Text style={{ color: palette.secondary }}>
+                  Original invoice: {taka(invoice.amountMinor)} ·{' '}
+                  {invoice.adjustmentMinor > 0 ? 'Added ' : 'Reduced by '}
+                  {taka(Math.abs(invoice.adjustmentMinor))}
+                </Text>
+              )}
+              <Choice
+                title={'Adjust invoice for ' + invoice.closesOn}
+                disabled={blocked}
+                onPress={() => {
+                  setStatus('');
+                  setForm({ kind: 'adjustment', invoice });
+                }}
+              />
               {!!invoice.balanceMinor && (
                 <Choice
                   title={'Record payment for ' + invoice.closesOn}
@@ -263,10 +295,12 @@ function StudentBilling({
               {event.on} ·{' '}
               {event.kind === 'payment'
                 ? taka(event.amountMinor) + ' · ' + event.method
-                : 'Reversal'}
+                : event.kind === 'adjustment'
+                  ? adjustmentLabels[event.adjustmentType] + ' · ' + taka(event.amountMinor)
+                  : 'Reversal'}
               {event.kind === 'payment' && reversals.has(event.id) ? ' · Reversed' : ''}
             </Text>
-            {event.kind === 'reversal' && (
+            {(event.kind === 'reversal' || event.kind === 'adjustment') && (
               <Text style={{ color: palette.secondary }}>{event.reason}</Text>
             )}
             {event.kind === 'payment' && !!event.note && (

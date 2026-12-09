@@ -6,6 +6,7 @@ const key = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const positiveMinor = minorUnits.refine((value) => value > 0);
 export const paymentMethods = ['Cash', 'bKash', 'Nagad', 'Bank Transfer', 'Other'] as const;
 const base = { id: key, studentId: key, on: enrollmentDate };
+export const adjustmentTypes = ['discount', 'credit', 'debit'] as const;
 export const ledgerCommand = z.discriminatedUnion('kind', [
   z.strictObject({
     ...base,
@@ -27,6 +28,14 @@ export const ledgerCommand = z.discriminatedUnion('kind', [
     ...base,
     kind: z.literal('reversal'),
     paymentId: key,
+    reason: z.string().trim().min(1).max(500),
+  }),
+  z.strictObject({
+    ...base,
+    kind: z.literal('adjustment'),
+    invoiceKey: z.string().min(1).max(210),
+    adjustmentType: z.enum(adjustmentTypes),
+    amountMinor: positiveMinor,
     reason: z.string().trim().min(1).max(500),
   }),
 ]);
@@ -51,8 +60,14 @@ export function ledgerStatement(
     scoped.flatMap((event) => (event.kind === 'reversal' ? [event.paymentId] : [])),
   );
   const allocated = new Map<string, bigint>();
+  const adjustments = new Map<string, bigint>();
   let unallocated = 0n;
   for (const event of scoped) {
+    if (event.kind === 'adjustment') {
+      const difference = BigInt(event.amountMinor) * (event.adjustmentType === 'debit' ? 1n : -1n);
+      adjustments.set(event.invoiceKey, (adjustments.get(event.invoiceKey) ?? 0n) + difference);
+      continue;
+    }
     if (event.kind !== 'payment' || reversed.has(event.id)) continue;
     let distributed = 0n;
     for (const item of event.allocations) {
@@ -67,16 +82,24 @@ export function ledgerStatement(
     invoices: invoices
       .filter((invoice) => invoice.studentId === studentId)
       .map((invoice) => {
+        const adjustment = adjustments.get(invoice.key) ?? 0n;
         const balance = invoiceBalance(
-          invoice.amountMinor,
+          exactAmount(BigInt(invoice.amountMinor) + adjustment),
           [],
           [exactAmount(allocated.get(invoice.key) ?? 0n)],
         );
         return {
           ...invoice,
           ...balance,
+          adjustmentMinor: Number(adjustment),
           paymentStatus:
-            balance.balanceMinor === 0 ? 'paid' : balance.paidMinor > 0 ? 'partial' : 'unpaid',
+            balance.totalMinor === 0
+              ? 'waived'
+              : balance.balanceMinor === 0
+                ? 'paid'
+                : balance.paidMinor > 0
+                  ? 'partial'
+                  : 'unpaid',
           dueStatus:
             balance.balanceMinor === 0
               ? 'settled'
@@ -123,6 +146,16 @@ export function nextLedgerEvent(
     return event;
   }
   const current = ledgerStatement(event.studentId, invoices, studentEvents, event.on);
+  if (event.kind === 'adjustment') {
+    const invoice = current.invoices.find((row) => row.key === event.invoiceKey);
+    if (!invoice) throw new Error('Invoice is not available for this student.');
+    if (event.adjustmentType === 'debit') {
+      exactAmount(BigInt(invoice.totalMinor) + BigInt(event.amountMinor));
+    } else if (event.amountMinor > invoice.balanceMinor) {
+      throw new Error('Reduction exceeds the outstanding invoice balance.');
+    }
+    return event;
+  }
   const remaining = new Map(current.invoices.map((invoice) => [invoice.key, invoice.balanceMinor]));
   const allocated = new Set<string>();
   let sum = 0n;
