@@ -32,3 +32,12 @@ export const tutorProfileInput = z.strictObject({
 });
 
 export type TutorProfile = z.output<typeof tutorProfileInput>;
+
+export {
+  syncCollections,
+  syncCursor,
+  syncMigration,
+  syncPullQuery,
+  syncPushInput,
+} from './sync.ts';
+export type { GuardianLinkWire, GuardianWire, StudentWire, SyncPush } from './sync.ts';

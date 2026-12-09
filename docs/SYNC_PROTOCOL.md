@@ -76,3 +76,12 @@ Define entity-specific conflict policies.
 Never apply a generic last-write-wins strategy to financial transactions.
 
 The successful local proof used two WatermelonDB clients and a Fastify test harness with synthetic, in-memory data. No authenticated Neon sync has been run.
+
+## Local PostgreSQL foundation
+
+- An independently persisted clock per tutor serializes both pull and push for that tutor via a row lock. All synchronized record mutations, version changes and receipts commit together. Future direct writes to these collections must use the same clock discipline.
+- The transport accepts schema version 2 and fixed student, guardian and link collections. It validates raw values, accepts WatermelonDB metadata without persisting it, rejects unknown client ownership/duplicate IDs, and obtains tutor identity only from verified email authentication.
+- A first pull returns living rows; an incremental pull returns the newest change per record, scoped to that tutor. An approved v1-to-v2 table addition can request a full snapshot for the new tables. Deletes use retained tombstones. Stale changes or resurrecting tombstones are rejected and the whole write batch rolls back.
+- Identical retried pushes are recognized by transactional receipts; unchanged rows after a re-pull do not advance the cursor. WatermelonDB reconciles its local field changes when pulling again after a rejected or interrupted push. Receipt retention, larger batches, and concurrent multi-connection verification remain open before production.
+- Fastify integration tests exercise the migrated embedded PostgreSQL schema and verify tenant isolation, rollback and tombstones. A separate test drives two actual WatermelonDB clients through those endpoints, including recovery from a lost acknowledgement after commit.
+- Browser sync transport, scheduling/status UI, and a hosted transaction adapter are not wired yet. Hosted sync routes deliberately return unavailable rather than writing to Neon.

@@ -2,6 +2,7 @@ import { studentStatuses } from '@tutorflow/validation';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   date,
   foreignKey,
@@ -108,4 +109,35 @@ export const studentGuardians = pgTable(
     uniqueIndex('student_guardians_pair').on(row.tutorId, row.studentId, row.guardianId),
     index('student_guardians_by_guardian').on(row.tutorId, row.guardianId),
   ],
+);
+
+export const syncClocks = pgTable('sync_clocks', {
+  tutorId: tutorId().primaryKey(),
+  revision: bigint('revision', { mode: 'number' }).notNull().default(1),
+});
+
+export const syncRecordVersions = pgTable(
+  'sync_record_versions',
+  {
+    tutorId: tutorId(),
+    collection: text('collection').notNull(),
+    recordId: text('record_id').notNull(),
+    createdRevision: bigint('created_revision', { mode: 'number' }).notNull(),
+    revision: bigint('revision', { mode: 'number' }).notNull(),
+    deleted: boolean('deleted').notNull().default(false),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.collection, row.recordId] }),
+    index('sync_versions_by_tutor_and_revision').on(row.tutorId, row.revision),
+    check('sync_versions_revisions_ordered', sql`${row.createdRevision} <= ${row.revision}`),
+  ],
+);
+
+export const syncReceipts = pgTable(
+  'sync_receipts',
+  {
+    tutorId: tutorId(),
+    hash: text('hash').notNull(),
+  },
+  (row) => [primaryKey({ columns: [row.tutorId, row.hash] })],
 );
