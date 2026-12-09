@@ -10,7 +10,7 @@ import {
 
 type Collection = (typeof syncCollections)[number];
 type Row = Record<string, unknown>;
-type Query = (statement: SQL) => PromiseLike<{ rows: Row[] }>;
+export type Query = (statement: SQL) => PromiseLike<{ rows: Row[] }>;
 export type SyncConnection = {
   transaction<T>(run: (query: Query) => Promise<T>): Promise<T>;
 };
@@ -19,7 +19,7 @@ export type SyncRepository = ReturnType<typeof createSyncRepository>;
 
 export class SyncConflict extends Error {}
 
-type Version = { revision: number; createdRevision: number; deleted: boolean };
+export type Version = { revision: number; createdRevision: number; deleted: boolean };
 
 const tables = {
   students: sql`students`,
@@ -27,13 +27,13 @@ const tables = {
   student_guardians: sql`student_guardians`,
 } as const;
 
-function positiveRevision(value: unknown) {
+export function positiveRevision(value: unknown) {
   const revision = Number(value);
   if (!Number.isSafeInteger(revision) || revision < 1) throw new Error('INVALID_SYNC_REVISION');
   return revision;
 }
 
-async function lockClock(query: Query, tutor: string) {
+export async function lockClock(query: Query, tutor: string) {
   await query(sql`INSERT INTO sync_clocks (tutor_id) VALUES (${tutor}) ON CONFLICT DO NOTHING`);
   const clock = await query(
     sql`SELECT revision FROM sync_clocks WHERE tutor_id = ${tutor} FOR UPDATE`,
@@ -41,10 +41,10 @@ async function lockClock(query: Query, tutor: string) {
   return positiveRevision(clock.rows[0]?.revision);
 }
 
-async function versionFor(
+export async function versionFor(
   query: Query,
   tutor: string,
-  collection: Collection,
+  collection: string,
   id: string,
 ): Promise<Version | null> {
   const { rows } = await query(sql`
@@ -59,10 +59,10 @@ async function versionFor(
   };
 }
 
-async function recordVersion(
+export async function recordVersion(
   query: Query,
   tutor: string,
-  collection: Collection,
+  collection: string,
   id: string,
   revision: number,
   deleted: boolean,

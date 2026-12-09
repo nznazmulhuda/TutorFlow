@@ -7,6 +7,7 @@ import {
   date,
   foreignKey,
   index,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -140,4 +141,28 @@ export const syncReceipts = pgTable(
     hash: text('hash').notNull(),
   },
   (row) => [primaryKey({ columns: [row.tutorId, row.hash] })],
+);
+
+export const academicSyncEntries = pgTable(
+  'academic_sync_entries',
+  {
+    tutorId: tutorId(),
+    collection: text('collection').notNull(),
+    id: text('id').notNull(),
+    studentId: text('student_id').notNull(),
+    snapshot: jsonb('snapshot').notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.collection, row.id] }),
+    foreignKey({
+      name: 'academic_sync_entries_student_tenant_fk',
+      columns: [row.tutorId, row.studentId],
+      foreignColumns: [students.tutorId, students.id],
+    }).onDelete('restrict'),
+    index('academic_sync_entries_by_student').on(row.tutorId, row.studentId, row.collection),
+    check(
+      'academic_sync_entries_collection',
+      sql`${row.collection} in ('local_homework', 'local_syllabus', 'local_exams')`,
+    ),
+  ],
 );
