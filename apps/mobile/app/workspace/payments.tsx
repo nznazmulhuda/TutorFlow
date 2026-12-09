@@ -1,9 +1,10 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
-import { createWallClock } from '@tutorflow/validation';
+import { createWallClock, studentBillingCsv } from '@tutorflow/validation';
 import { Card, Choice, taka } from '../../src/billing/controls';
 import { PaymentForm, PlanForm, planNames } from '../../src/billing/forms';
+import { downloadLocalFile, Receipt } from '../../src/billing/receipt';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
@@ -33,6 +34,7 @@ function StudentBilling({
   const [statement, setStatement] = useState<Statement>();
   const [form, setForm] = useState<Form>();
   const [status, setStatus] = useState('');
+  const [receiptId, setReceiptId] = useState('');
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -231,6 +233,23 @@ function StudentBilling({
         )}
       </Card>
       <Card title="Payment history">
+        {!!statement && (!!events.length || !!statement.invoices.length) && (
+          <Choice
+            title="Download this student's statement (CSV)"
+            onPress={() => {
+              const csv = studentBillingCsv(
+                { id: student.id, name: student.fullName },
+                statement.invoices,
+                statement.events,
+              );
+              downloadLocalFile(
+                'TutorFlow-statement-' + today + '.csv',
+                '\uFEFF' + csv,
+                'text/csv;charset=utf-8',
+              );
+            }}
+          />
+        )}
         {!events.length && (
           <Text style={{ color: palette.secondary }}>No payment records yet.</Text>
         )}
@@ -252,6 +271,23 @@ function StudentBilling({
             )}
             {event.kind === 'payment' && !!event.note && (
               <Text style={{ color: palette.secondary }}>{event.note}</Text>
+            )}
+            {event.kind === 'payment' && (
+              <>
+                <Choice
+                  title={receiptId === event.id ? 'Hide receipt' : 'View receipt for ' + event.on}
+                  selected={receiptId === event.id}
+                  onPress={() => setReceiptId((current) => (current === event.id ? '' : event.id))}
+                />
+                {receiptId === event.id && (
+                  <Receipt
+                    studentName={student.fullName}
+                    tutorName={profile.displayName}
+                    payment={event}
+                    events={events}
+                  />
+                )}
+              </>
             )}
             {event.kind === 'payment' && !reversals.has(event.id) && (
               <Choice
