@@ -61,3 +61,5 @@ Use database migrations. Do not manually modify production schemas outside the m
 Keep sensitive authentication information out of application data tables.
 
 The synthetic local probe and typed Drizzle tables for users, settings, students, guardians and their links are implemented. The initial Drizzle migration passes against an isolated embedded PostgreSQL test instance, but has not been applied to Neon. Tenant foreign keys protect relationships; authorized API queries must still filter reads and writes by the verified tutor ID. Local student models and production sync endpoints are not yet implemented.
+
+Browser student records use a separate WatermelonDB Loki/IndexedDB database keyed by a SHA-256 digest of the verified tutor identity. A browser Web Lock allows only one document at a time to open a given account's student store. This is application-level partitioning, not encryption or protection from another person with the same browser profile or developer tools. The current feature works offline after workspace access has been established online. Browser process exit before IndexedDB commits, cloud sync, and guardian linkage are not yet covered.

@@ -9,7 +9,7 @@ class FixtureHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802 - HTTP handler method name
         route = urlsplit(self.path).path.rstrip("/")
-        if route in {"/sign-in", "/workspace", "/workspace/more"}:
+        if route in {"/sign-in", "/workspace", "/workspace/more", "/workspace/students"}:
             self.path = "/index.html"
         return super().do_GET()
 

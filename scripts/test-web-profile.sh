@@ -5,7 +5,7 @@ set -eu
 fixture_cache="$(mktemp -d)"
 trap 'rm -rf -- "$fixture_cache"' EXIT
 export TMPDIR="$fixture_cache"
-EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 \
+EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 EXPO_NO_DOTENV=1 \
   EXPO_PUBLIC_FIREBASE_API_KEY=fixture-key \
   EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=tutorflow.example.test \
   EXPO_PUBLIC_FIREBASE_PROJECT_ID=tutorflow-fixture \

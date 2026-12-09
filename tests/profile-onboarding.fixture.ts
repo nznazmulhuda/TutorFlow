@@ -4,15 +4,20 @@ const fixtureOrigin = 'http://127.0.0.1:4174';
 const profileOrigin = 'http://127.0.0.1:4175';
 const email = 'tutor@example.test';
 const uid = 'profile-fixture';
+const otherEmail = 'other-tutor@example.test';
+const otherUid = 'other-profile-fixture';
 const toJwtPart = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 test('verified tutor saves their profile and sees it again after reloading', async ({ page }) => {
   const now = Math.floor(Date.now() / 1000);
-  const token = [
-    toJwtPart({ alg: 'RS256', typ: 'JWT' }),
-    toJwtPart({ sub: uid, iat: now, exp: now + 3600, auth_time: now }),
-    'fixture-signature',
-  ].join('.');
+  const tokenFor = (subject: string) =>
+    [
+      toJwtPart({ alg: 'RS256', typ: 'JWT' }),
+      toJwtPart({ sub: subject, iat: now, exp: now + 3600, auth_time: now }),
+      'fixture-signature',
+    ].join('.');
+  const token = tokenFor(uid);
+  const otherToken = tokenFor(otherUid);
   let stored: Record<string, unknown> | undefined;
   let saves = 0;
   const outbound: string[] = [];
@@ -27,25 +32,46 @@ test('verified tutor saves their profile and sees it again after reloading', asy
     if (url.origin === fixtureOrigin) return route.continue();
     if (url.origin === 'https://identitytoolkit.googleapis.com') {
       if (url.pathname === '/v1/accounts:signInWithPassword') {
-        expect(request.postDataJSON().email).toBe(email);
+        const suppliedEmail = request.postDataJSON().email;
+        expect([email, otherEmail]).toContain(suppliedEmail);
+        const other = suppliedEmail === otherEmail;
         return route.fulfill({
           json: {
-            localId: uid,
-            email,
-            idToken: token,
+            localId: other ? otherUid : uid,
+            email: suppliedEmail,
+            idToken: other ? otherToken : token,
             refreshToken: 'fixture-refresh',
             expiresIn: '3600',
           },
         });
       }
       if (url.pathname === '/v1/accounts:lookup') {
+        const other = request.postDataJSON().idToken === otherToken;
         return route.fulfill({
-          json: { users: [{ localId: uid, email, emailVerified: true, passwordHash: 'fixture' }] },
+          json: {
+            users: [
+              {
+                localId: other ? otherUid : uid,
+                email: other ? otherEmail : email,
+                emailVerified: true,
+                passwordHash: 'fixture',
+              },
+            ],
+          },
         });
       }
     }
     if (url.origin === profileOrigin && url.pathname === '/api/v1/users/me') {
       if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      if (
+        request.headers().authorization === 'Bearer ' + otherToken &&
+        request.method() === 'GET'
+      ) {
+        return route.fulfill({
+          headers: cors,
+          json: { displayName: 'Other Fixture Tutor', timezone: 'Asia/Dhaka', currency: 'BDT' },
+        });
+      }
       expect(request.headers().authorization).toBe('Bearer ' + token);
       if (request.method() === 'PUT') {
         saves++;
@@ -87,6 +113,74 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   await page.getByRole('link', { name: 'Open workspace' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome, Fixture Tutor' })).toBeVisible();
 
+  await page.getByRole('tab', { name: 'Students' }).click();
+  await expect(page.getByText('No students yet.')).toBeVisible();
+  await page.context().setOffline(true);
+  await page.getByRole('button', { name: 'Add student' }).click();
+  await page.getByRole('textbox', { name: 'Full name' }).fill('Synthetic Student');
+  await page.getByRole('textbox', { name: 'Phone' }).fill('01700 123456');
+  await page.getByRole('textbox', { name: 'Monthly fee (BDT)' }).fill('2500.25');
+  await page.getByRole('button', { name: 'Save student' }).click();
+  await expect(page.getByRole('heading', { name: 'Synthetic Student' })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Synthetic Student' }).click();
+  await expect(page.getByRole('textbox', { name: 'Monthly fee (BDT)' })).toHaveValue('2500.25');
+  await page.getByRole('textbox', { name: 'Full name' }).fill('Renamed Student');
+  await page.getByRole('button', { name: 'Save student' }).click();
+  await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
+
+  async function archivedOnDisk(status: string) {
+    await expect
+      .poll(() =>
+        page.evaluate(async (expected) => {
+          const databases = await indexedDB.databases();
+          const name = databases.find(({ name }) =>
+            name?.startsWith('tutorflow-students-v1-'),
+          )?.name;
+          if (!name) return false;
+          return new Promise<boolean>((resolve, reject) => {
+            const open = indexedDB.open(name, 1);
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+              const db = open.result;
+              const tx = db.transaction('LokiIncrementalData', 'readonly');
+              const read = tx.objectStore('LokiIncrementalData').getAll();
+              tx.oncomplete = () => {
+                db.close();
+                const saved = read.result
+                  .filter((item) => item.key.startsWith('students.chunk.'))
+                  .flatMap((item) => JSON.parse(item.value));
+                resolve(
+                  saved.some(
+                    (row) =>
+                      row.full_name === 'Renamed Student' &&
+                      row.monthly_fee_minor === 250025 &&
+                      row.status === expected,
+                  ),
+                );
+              };
+              tx.onerror = () => {
+                db.close();
+                reject(tx.error);
+              };
+            };
+          });
+        }, status),
+      )
+      .toBe(true);
+  }
+  await archivedOnDisk('active');
+  await page.getByRole('button', { name: 'Archive Renamed Student' }).click();
+  await expect(page.getByText('No students yet.')).toBeVisible();
+  await archivedOnDisk('archived');
+  await page.context().setOffline(false);
+  await page.reload();
+  await page.getByRole('button', { name: 'Show archived students' }).click();
+  await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
+  await page.getByRole('button', { name: 'Restore Renamed Student' }).click();
+  await archivedOnDisk('active');
+  await page.getByRole('button', { name: 'Show current students' }).click();
+  await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
+
   await page.getByText('More', { exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible();
   await page.getByRole('radio', { name: 'Light', exact: true }).click();
@@ -109,5 +203,13 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   await page.goto('/workspace/more');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await expect(page.getByText('Fixture Tutor')).toHaveCount(0);
+  // Both tutors use the same browser origin and context, but not the same local database.
+  await page.getByRole('textbox', { name: 'Email address' }).fill(otherEmail);
+  await page.getByLabel('Password', { exact: true }).fill('fixture-only-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('link', { name: 'Open workspace' }).click();
+  await page.getByRole('tab', { name: 'Students' }).click();
+  await expect(page.getByText('No students yet.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Renamed Student' })).toHaveCount(0);
   expect(outbound).toEqual([]);
 });

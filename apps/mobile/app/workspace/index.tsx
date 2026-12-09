@@ -27,7 +27,8 @@ export default function WorkspaceHome() {
           Your tutoring workspace
         </Text>
         <Text style={{ color: palette.secondary }} className="text-base leading-6">
-          Student records, class schedules, and payments are not available in this preview yet.
+          Use Students to manage records saved on this device. Class schedules and payments are not
+          available in this preview yet.
         </Text>
       </View>
     </WorkspacePage>
