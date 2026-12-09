@@ -5,6 +5,7 @@
     "version": "0.0.1",
     "scheme": "tutorflow",
     "userInterfaceStyle": "dark",
+    "icon": "./assets/brand/icon.png",
     "plugins": [
       "expo-router",
       "expo-notifications",
@@ -18,7 +19,12 @@
     ],
     "android": {
       "package": "com.nazmulhuda.tutorflow",
-      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"]
+      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"],
+      "adaptiveIcon": {
+        "backgroundColor": "#0B211E",
+        "foregroundImage": "./assets/brand/adaptive-foreground.png",
+        "monochromeImage": "./assets/brand/adaptive-monochrome.png"
+      }
     },
     "ios": {
       "bundleIdentifier": "com.nazmulhuda.tutorflow"
