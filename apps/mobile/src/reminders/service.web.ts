@@ -9,3 +9,8 @@ export const refreshLocalReminders: (
   timezone: string,
   stillActive?: () => boolean,
 ) => Promise<void> = async () => {};
+
+export const reminderTestDelaySeconds = 60;
+export const scheduleTestReminder: (tutorId: string) => Promise<number> = async () => {
+  throw new Error('Test notifications are available on Android only.');
+};

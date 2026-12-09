@@ -98,3 +98,5 @@
 
 - Android development continues in a Cloud checkout cloned directly from GitHub dev, without copying PC secrets. User requested local commits only; no further push is authorized.
 - Android background student/guardian sync uses OS-controlled WorkManager scheduling, disabled unless the test build explicitly enables student sync and the signed-in tutor opts in. It checks the saved verified profile, current authenticated account and connectivity; signing out removes its authorization. Schedules, academics and finance remain local. Native timeout no longer depends on unsupported AbortSignal static helpers. Device execution, remote push notifications, and the test APK are still pending.
+
+- Android notification settings include a local one-minute test and an Android app settings shortcut. One queued tester alert per account is retained, normal reminder reconciliation does not remove it, and disabling reminders or signing out clears it. See [ANDROID_ACCEPTANCE.md](ANDROID_ACCEPTANCE.md) for the phone flow and build prerequisites. Actual lock-screen delivery and the APK remain unverified.

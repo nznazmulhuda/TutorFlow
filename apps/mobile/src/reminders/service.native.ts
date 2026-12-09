@@ -6,6 +6,8 @@ import { openStudentStore } from '../students/store';
 
 const channel = 'tutorflow-reminders-v1';
 const marker = 'tutorflow-local-v1';
+const testMarker = 'tutorflow-test-local-v1';
+export const reminderTestDelaySeconds = 60;
 let tail = Promise.resolve<unknown>(undefined);
 
 function runSerial<T>(action: () => Promise<T>) {
@@ -51,10 +53,47 @@ export function clearLocalReminders(tutorId: string) {
     await Promise.all(
       scheduled
         .filter(
-          (entry) => entry.content.data?.source === marker && entry.content.data?.owner === owner,
+          (entry) =>
+            entry.content.data?.owner === owner &&
+            (entry.content.data?.source === marker || entry.content.data?.source === testMarker),
         )
         .map((entry) => Notifications.cancelScheduledNotificationAsync(entry.identifier)),
     );
+  });
+}
+
+export function scheduleTestReminder(tutorId: string) {
+  return runSerial(async () => {
+    if (Platform.OS !== 'android' || !(await remindersEnabled(tutorId))) {
+      throw new Error('Turn on Android reminders first.');
+    }
+    await readyChannel();
+    if (!(await Notifications.getPermissionsAsync()).granted) {
+      throw new Error('Allow TutorFlow notifications in Android settings first.');
+    }
+    const owner = await ownerKey(tutorId);
+    const identifier = 'tutorflow-reminder-test-' + owner;
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    if (scheduled.some((entry) => entry.identifier === identifier)) {
+      await Notifications.cancelScheduledNotificationAsync(identifier);
+    }
+    const at = Date.now() + reminderTestDelaySeconds * 1000;
+    await Notifications.scheduleNotificationAsync({
+      identifier,
+      content: {
+        title: 'TutorFlow: Test reminder',
+        body: 'Your phone delivered this local test notification.',
+        sound: 'default',
+        data: { source: testMarker, owner, at },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: new Date(at),
+        channelId: channel,
+      },
+    });
+    // An accepted request is not proof Android displayed the notification.
+    return at;
   });
 }
 
