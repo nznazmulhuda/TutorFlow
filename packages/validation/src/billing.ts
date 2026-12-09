@@ -133,18 +133,74 @@ export const issuedInvoice = z.strictObject({
 });
 export type IssuedInvoice = z.output<typeof issuedInvoice>;
 
+export const billingPause = z
+  .strictObject({
+    id,
+    studentId: id,
+    startsOn: enrollmentDate,
+    endsOn: enrollmentDate,
+    reason: z.string().trim().min(1).max(500),
+  })
+  .refine(
+    (entry) => entry.endsOn >= entry.startsOn,
+    'End date must be on or after the start date.',
+  );
+export type BillingPause = z.output<typeof billingPause>;
+
+export function nextBillingPause(
+  input: BillingPause,
+  existing: readonly BillingPause[],
+  issued: readonly IssuedInvoice[],
+) {
+  const record = billingPause.parse(input);
+  const prior = existing.find(
+    (entry) => entry.studentId === record.studentId && entry.id === record.id,
+  );
+  if (prior) {
+    if (JSON.stringify(prior) !== JSON.stringify(record))
+      throw new Error('This request already saved a different pause.');
+    return null;
+  }
+  if (
+    issued.some(
+      (row) =>
+        row.studentId === record.studentId &&
+        record.startsOn <= row.closesOn &&
+        record.endsOn >= row.opensOn,
+    )
+  ) {
+    throw new Error('A pause cannot change issued invoices. Use an invoice adjustment instead.');
+  }
+  return record;
+}
+
+function fullyPaused(from: string, through: string, ranges: readonly BillingPause[]) {
+  let nextActive = from;
+  for (const pause of ranges) {
+    if (pause.endsOn < nextActive) continue;
+    if (pause.startsOn > nextActive) return false;
+    if (pause.endsOn >= through) return true;
+    nextActive = addCalendarDays(pause.endsOn, 1);
+  }
+  return false;
+}
+
 export function invoicesThrough(
   studentId: string,
   plans: readonly BillingPlan[],
   alreadyIssued: readonly IssuedInvoice[],
   sessions: readonly z.input<typeof billableClass>[],
   through: string,
+  pauses: readonly BillingPause[] = [],
 ): IssuedInvoice[] {
   id.parse(studentId);
   enrollmentDate.parse(through);
   const versions = [...plans].sort((a, b) => a.startsOn.localeCompare(b.startsOn));
   const issued = alreadyIssued.filter((row) => row.studentId === studentId);
   const keys = new Set(issued.map((row) => row.key));
+  const paused = pauses
+    .filter((row) => row.studentId === studentId)
+    .sort((a, b) => a.startsOn.localeCompare(b.startsOn));
   const consumed = new Set(issued.flatMap((row) => row.sessionIds));
   const candidates: IssuedInvoice[] = [];
   for (const [index, plan] of versions.entries()) {
@@ -154,7 +210,12 @@ export function invoicesThrough(
     if (plan.kind === 'class-based') {
       const periods = classBillingPeriods(
         plan,
-        sessions.filter((row) => row.on <= limit && !consumed.has(row.id)),
+        sessions.filter(
+          (row) =>
+            row.on <= limit &&
+            !consumed.has(row.id) &&
+            !paused.some((pause) => pause.startsOn <= row.on && row.on <= pause.endsOn),
+        ),
       );
       for (const period of periods) {
         if (keys.has(period.key)) continue;
@@ -170,7 +231,7 @@ export function invoicesThrough(
     for (let cycle = 0; cycle <= 1200; cycle++) {
       const period = monthlyBillingPeriod(plan, cycle);
       if (period.closesOn > limit) break;
-      if (keys.has(period.key)) continue;
+      if (keys.has(period.key) || fullyPaused(period.opensOn, period.closesOn, paused)) continue;
       candidates.push(
         issuedInvoice.parse({ ...period, studentId, versionId: plan.versionId, sessionIds: [] }),
       );

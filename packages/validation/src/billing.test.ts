@@ -5,6 +5,7 @@ import {
   invoiceBalance,
   invoicesThrough,
   monthlyBillingPeriod,
+  nextBillingPause,
 } from './billing.ts';
 
 const base = {
@@ -96,4 +97,46 @@ test('does not silently prorate an incomplete cycle when billing switches mid-mo
     ['2028-02-01', '2028-02-29'],
     ['2028-03-15', '2028-04-14'],
   ]);
+});
+
+test('skips fully paused months, including adjacent pauses, but never silently prorates', () => {
+  const plan = billingPlan.parse({ ...base, startsOn: '2028-02-01', kind: 'calendar-month' });
+  const first = {
+    id: 'p1',
+    studentId: 'student',
+    startsOn: '2028-02-01',
+    endsOn: '2028-02-15',
+    reason: 'Break',
+  };
+  const second = { ...first, id: 'p2', startsOn: '2028-02-16', endsOn: '2028-02-29' };
+  const partial = { ...first, id: 'p3', startsOn: '2028-03-01', endsOn: '2028-03-07' };
+  expect(
+    invoicesThrough('student', [plan], [], [], '2028-03-31', [second, first, partial]),
+  ).toMatchObject([
+    { opensOn: '2028-03-01', closesOn: '2028-03-31', amountMinor: base.amountMinor },
+  ]);
+  expect(invoicesThrough('other', [plan], [], [], '2028-03-31', [first, second])).toHaveLength(2);
+});
+
+test('pauses exclude completed classes during the pause and protect issued invoices', () => {
+  const plan = billingPlan.parse({ ...base, kind: 'class-based', classesPerCycle: 2 });
+  const pause = {
+    id: 'p1',
+    studentId: 'student',
+    startsOn: '2028-02-03',
+    endsOn: '2028-02-06',
+    reason: 'Break',
+  };
+  const sessions = [
+    { id: 'before', on: '2028-02-02' },
+    { id: 'during', on: '2028-02-06' },
+    { id: 'after', on: '2028-02-07' },
+  ];
+  const invoices = invoicesThrough('student', [plan], [], sessions, '2028-02-07', [pause]);
+  expect(invoices.map((item) => item.sessionIds)).toEqual([['before', 'after']]);
+  expect(nextBillingPause(pause, [pause], invoices)).toBeNull();
+  expect(() => nextBillingPause({ ...pause, id: 'p2' }, [pause], invoices)).toThrow(
+    /issued invoices/,
+  );
+  expect(() => nextBillingPause({ ...pause, endsOn: '2028-02-02' }, [], [])).toThrow();
 });

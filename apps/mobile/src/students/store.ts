@@ -11,6 +11,7 @@ import {
   studentStatuses,
   type AttendanceInput,
   type BillingPlan,
+  type BillingPause,
   type ExpenseInput,
   type GuardianCreate,
   type LedgerCommand,
@@ -265,6 +266,15 @@ function createStudentStore(name: string) {
         // Historic payments can be recorded/reversed after the student is archived.
         await records.find(input.studentId);
         return billing().appendPayment(input);
+      });
+    },
+    async listBillingPauses(studentId: string) {
+      return billing().listPauses(studentId);
+    },
+    async addBillingPause(input: BillingPause) {
+      return db.write(async () => {
+        await requireEditable(input.studentId);
+        return billing().addPause(input);
       });
     },
     async listBillingPlans(studentId: string) {

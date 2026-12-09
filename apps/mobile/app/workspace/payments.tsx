@@ -7,6 +7,7 @@ import { AdjustmentForm, adjustmentLabels } from '../../src/billing/adjustment-f
 import { Card, Choice, taka } from '../../src/billing/controls';
 import { PaymentForm, PlanForm, planNames } from '../../src/billing/forms';
 import { ExpensesPanel } from '../../src/billing/expenses-panel';
+import { PauseForm } from '../../src/billing/pause-form';
 import { downloadLocalFile, Receipt } from '../../src/billing/receipt';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
@@ -18,6 +19,7 @@ type Statement = Awaited<ReturnType<Store['readBillingStatement']>>;
 type Invoice = Statement['invoices'][number];
 type Form =
   | { kind: 'plan' }
+  | { kind: 'pause' }
   | { kind: 'payment'; invoice?: Invoice }
   | { kind: 'reversal'; paymentId: string }
   | { kind: 'adjustment'; invoice: Invoice }
@@ -36,6 +38,7 @@ function StudentBilling({
   const { palette } = useAppearance();
   const today = createWallClock(profile.timezone).dateAt(Date.now());
   const [plans, setPlans] = useState<Awaited<ReturnType<Store['listBillingPlans']>>>([]);
+  const [pauses, setPauses] = useState<Awaited<ReturnType<Store['listBillingPauses']>>>([]);
   const [statement, setStatement] = useState<Statement>();
   const [form, setForm] = useState<Form>();
   const [status, setStatus] = useState('');
@@ -48,6 +51,7 @@ function StudentBilling({
     return Promise.all([
       store.listBillingPlans(student.id),
       store.readBillingStatement(student.id, today),
+      store.listBillingPauses(student.id),
     ]);
   }, [store, student.id, student.status, storageIssue, today]);
 
@@ -56,10 +60,11 @@ function StudentBilling({
       let active = true;
       setError('');
       void load()
-        .then(([savedPlans, savedStatement]) => {
+        .then(([savedPlans, savedStatement, savedPauses]) => {
           if (active) {
             setPlans(savedPlans);
             setStatement(savedStatement);
+            setPauses(savedPauses);
           }
         })
         .catch((reason: unknown) => {
@@ -76,9 +81,10 @@ function StudentBilling({
     setForm(undefined);
     setStatus(message);
     try {
-      const [savedPlans, savedStatement] = await load();
+      const [savedPlans, savedStatement, savedPauses] = await load();
       setPlans(savedPlans);
       setStatement(savedStatement);
+      setPauses(savedPauses);
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : 'Saved, but could not refresh this statement.',
@@ -117,6 +123,11 @@ function StudentBilling({
             From {item.startsOn}: {planNames[item.kind]} · {taka(item.amountMinor)}
           </Text>
         ))}
+        {pauses.map((pause) => (
+          <Text key={pause.id} style={{ color: palette.secondary }}>
+            Billing pause · {pause.startsOn} to {pause.endsOn} · {pause.reason}
+          </Text>
+        ))}
         {statement && (
           <Text style={{ color: palette.secondary }}>
             Unallocated advance: {taka(statement.advanceMinor)}
@@ -130,6 +141,16 @@ function StudentBilling({
               onPress={() => {
                 setStatus('');
                 setForm({ kind: 'plan' });
+              }}
+            />
+          )}
+          {student.status !== 'archived' && !!plans.length && (
+            <Choice
+              title="Add billing pause"
+              disabled={blocked}
+              onPress={() => {
+                setStatus('');
+                setForm({ kind: 'pause' });
               }}
             />
           )}
@@ -148,15 +169,17 @@ function StudentBilling({
           title={
             form.kind === 'plan'
               ? 'Billing plan'
-              : form.kind === 'reversal'
-                ? 'Reverse payment record'
-                : form.kind === 'adjustment'
-                  ? 'Adjust invoice'
-                  : form.kind === 'advance'
-                    ? 'Apply existing advance'
-                    : form.invoice
-                      ? 'Record invoice payment'
-                      : 'Record advance'
+              : form.kind === 'pause'
+                ? 'Pause billing'
+                : form.kind === 'reversal'
+                  ? 'Reverse payment record'
+                  : form.kind === 'adjustment'
+                    ? 'Adjust invoice'
+                    : form.kind === 'advance'
+                      ? 'Apply existing advance'
+                      : form.invoice
+                        ? 'Record invoice payment'
+                        : 'Record advance'
           }
         >
           {form.kind === 'plan' ? (
@@ -166,6 +189,16 @@ function StudentBilling({
               save={async (plan) => {
                 await store.addBillingPlan(student.id, plan);
                 await refresh('Billing plan saved.');
+              }}
+            />
+          ) : form.kind === 'pause' ? (
+            <PauseForm
+              today={today}
+              studentId={student.id}
+              close={() => setForm(undefined)}
+              save={async (pause) => {
+                await store.addBillingPause(pause);
+                await refresh('Billing pause saved.');
               }}
             />
           ) : form.kind === 'advance' ? (

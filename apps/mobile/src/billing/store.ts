@@ -3,6 +3,9 @@ import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrat
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
 import {
   billingPlan,
+  billingPause,
+  nextBillingPause,
+  type BillingPause,
   expenseEvent,
   nextExpense,
   type ExpenseEvent,
@@ -71,6 +74,18 @@ class ExpenseRecord extends Model {
   }
 }
 
+class BillingPauseRecord extends Model {
+  static table = 'local_billing_pauses';
+  read(): BillingPause {
+    return billingPause.parse(JSON.parse(String(this._getRaw('snapshot'))));
+  }
+  write(value: BillingPause) {
+    this._setRaw('student_id', value.studentId);
+    this._setRaw('snapshot', JSON.stringify(value));
+  }
+}
+
+const pauseTable = table(BillingPauseRecord.table);
 const expenseTable = tableSchema({
   name: ExpenseRecord.table,
   columns: [{ name: 'snapshot', type: 'string' }],
@@ -85,6 +100,10 @@ const migrations = schemaMigrations({
     {
       toVersion: 3,
       steps: [createTable({ name: expenseTable.name, columns: expenseTable.columnArray })],
+    },
+    {
+      toVersion: 4,
+      steps: [createTable({ name: pauseTable.name, columns: pauseTable.columnArray })],
     },
   ],
 });
@@ -101,8 +120,14 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
     adapter: new LokiJSAdapter({
       dbName: name + '-billing',
       schema: appSchema({
-        version: 3,
-        tables: [table(PlanRecord.table), table(InvoiceRecord.table), ledgerTable, expenseTable],
+        version: 4,
+        tables: [
+          table(PlanRecord.table),
+          table(InvoiceRecord.table),
+          ledgerTable,
+          expenseTable,
+          pauseTable,
+        ],
       }),
       migrations,
       useWebWorker: false,
@@ -117,12 +142,18 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
         onversionchange: () => fail('Billing storage changed. Reload before editing.'),
       },
     }),
-    modelClasses: [PlanRecord, InvoiceRecord, LedgerRecord, ExpenseRecord],
+    modelClasses: [PlanRecord, InvoiceRecord, LedgerRecord, ExpenseRecord, BillingPauseRecord],
   });
   const plans = db.get<PlanRecord>(PlanRecord.table);
   const invoices = db.get<InvoiceRecord>(InvoiceRecord.table);
   const ledger = db.get<LedgerRecord>(LedgerRecord.table);
   const expenses = db.get<ExpenseRecord>(ExpenseRecord.table);
+  const pauses = db.get<BillingPauseRecord>(BillingPauseRecord.table);
+  async function listPauses(studentId: string) {
+    return (await pauses.query(Q.where('student_id', studentId)).fetch())
+      .map((entry) => entry.read())
+      .sort((a, b) => b.startsOn.localeCompare(a.startsOn));
+  }
   async function listExpenses() {
     return (await expenses.query().fetch())
       .map((entry) => entry.read())
@@ -145,6 +176,23 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
   }
   return {
     listPlans: studentPlans,
+    listPauses,
+    async addPause(input: BillingPause) {
+      return db.write(async () => {
+        if (issue) throw new Error(issue);
+        const pause = nextBillingPause(
+          input,
+          await listPauses(input.studentId),
+          await studentInvoices(input.studentId),
+        );
+        if (!pause) return false;
+        await pauses.create((draft) => {
+          draft._raw.id = 'pause:' + pause.studentId + ':' + pause.id;
+          draft.write(pause);
+        });
+        return true;
+      });
+    },
     listExpenses,
     async appendExpense(input: ExpenseInput, today: string) {
       return db.write(async () => {
@@ -207,7 +255,14 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
         if (issue) throw new Error(issue);
         const existing = await studentInvoices(studentId);
         const versions = await studentPlans(studentId);
-        const pending = invoicesThrough(studentId, versions, existing, sessions, through);
+        const pending = invoicesThrough(
+          studentId,
+          versions,
+          existing,
+          sessions,
+          through,
+          await listPauses(studentId),
+        );
         // Watermelon serializes this writer and the workspace lease excludes other tabs.
         // A deterministic primary ID additionally prevents accidental duplicate period insertion.
         if (pending.length)
