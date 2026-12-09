@@ -35,7 +35,7 @@ async function readyChannel() {
     name: 'TutorFlow reminders',
     importance: Notifications.AndroidImportance.HIGH,
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
-    sound: 'default',
+    // Omission selects the OS default; Expo treats a channel string as a filename.
   });
 }
 
