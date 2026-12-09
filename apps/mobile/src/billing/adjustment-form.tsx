@@ -1,3 +1,4 @@
+import { randomUUID } from 'expo-crypto';
 import { adjustmentTypes, ledgerCommand, type LedgerCommand } from '@tutorflow/validation';
 import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -27,7 +28,7 @@ export function AdjustmentForm({
 }) {
   const { palette } = useAppearance();
   const pending = useRef(false);
-  const [id] = useState(() => crypto.randomUUID());
+  const [id] = useState(() => randomUUID());
   const [kind, setKind] = useState<Adjustment['adjustmentType']>(
     invoice.balanceMinor ? 'discount' : 'debit',
   );

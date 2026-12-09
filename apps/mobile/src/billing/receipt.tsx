@@ -1,19 +1,9 @@
 import { decimalBdt, receiptDetails, type LedgerEvent } from '@tutorflow/validation';
-import { Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { useAppearance } from '../workspace/appearance';
 import { Choice, taka } from './controls';
-
-export function downloadLocalFile(filename: string, contents: string, type: string) {
-  const url = URL.createObjectURL(new Blob([contents], { type }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.rel = 'noopener';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
+import { downloadLocalFile } from './file-export';
+export { downloadLocalFile } from './file-export';
 
 export function Receipt({
   studentName,
@@ -73,11 +63,11 @@ export function Receipt({
       <Choice
         title="Download receipt (TXT)"
         onPress={() =>
-          downloadLocalFile(
+          void downloadLocalFile(
             details.reference + '.txt',
             lines.join('\n') + '\n',
             'text/plain;charset=utf-8',
-          )
+          ).catch(() => Alert.alert('Could not export this receipt.'))
         }
       />
     </View>

@@ -13,7 +13,8 @@
         {
           "launchMode": "most-recent"
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "android": {
       "package": "com.nazmulhuda.tutorflow"

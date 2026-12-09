@@ -131,11 +131,11 @@ export default function FinanceReportScreen() {
             accessibilityRole="button"
             onPress={() => {
               try {
-                downloadLocalFile(
+                void downloadLocalFile(
                   'tutorflow-finances-' + result.month + '.csv',
                   monthlyFinanceCsv(result.month, result.report, result.names),
                   'text/csv;charset=utf-8',
-                );
+                ).catch(() => setError('Could not download this report.'));
               } catch {
                 setError('Could not download this report.');
               }

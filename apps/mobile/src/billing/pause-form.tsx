@@ -1,3 +1,4 @@
+import { randomUUID } from 'expo-crypto';
 import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { billingPause, type BillingPause } from '@tutorflow/validation';
@@ -17,7 +18,7 @@ export function PauseForm({
   close: () => void;
 }) {
   const { palette } = useAppearance();
-  const [id] = useState(() => crypto.randomUUID());
+  const [id] = useState(() => randomUUID());
   const [startsOn, setStartsOn] = useState(today);
   const [endsOn, setEndsOn] = useState(today);
   const [reason, setReason] = useState('');

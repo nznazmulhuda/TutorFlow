@@ -1,3 +1,4 @@
+import { randomUUID } from 'expo-crypto';
 import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import type { LedgerCommand } from '@tutorflow/validation';
@@ -24,7 +25,7 @@ export function AdvanceForm({
   close: () => void;
 }) {
   const { palette } = useAppearance();
-  const [id] = useState(() => crypto.randomUUID());
+  const [id] = useState(() => randomUUID());
   const [sourceId, setSourceId] = useState('');
   const [amount, setAmount] = useState('');
   const pending = useRef(false);

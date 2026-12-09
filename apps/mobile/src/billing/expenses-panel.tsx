@@ -1,3 +1,4 @@
+import { randomUUID } from 'expo-crypto';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -77,7 +78,7 @@ export function ExpensesPanel({
     setNote(original?.note ?? '');
     setReason('');
     setExpanded(true);
-    setForm({ id: crypto.randomUUID(), expenseId, correcting: !!original });
+    setForm({ id: randomUUID(), expenseId, correcting: !!original });
   }
 
   async function save() {

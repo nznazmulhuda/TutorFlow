@@ -1,3 +1,4 @@
+import { randomUUID } from 'expo-crypto';
 import {
   billingPlan,
   ledgerCommand,
@@ -57,7 +58,7 @@ export function PlanForm({
   close: () => void;
 }) {
   const { busy, run, alert } = useSubmit();
-  const [id] = useState(() => crypto.randomUUID());
+  const [id] = useState(() => randomUUID());
   const [kind, setKind] = useState<BillingPlan['kind']>('calendar-month');
   const [startsOn, setStart] = useState(today);
   const [amount, setAmount] = useState('');
@@ -147,7 +148,7 @@ export function PaymentForm({
 }) {
   const { palette } = useAppearance();
   const { busy, run, alert } = useSubmit();
-  const [id] = useState(() => crypto.randomUUID());
+  const [id] = useState(() => randomUUID());
   const [amount, setAmount] = useState('');
   const [on, setOn] = useState(today);
   const [reason, setReason] = useState('');

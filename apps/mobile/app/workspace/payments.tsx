@@ -334,11 +334,11 @@ function StudentBilling({
                 statement.invoices,
                 statement.events,
               );
-              downloadLocalFile(
+              void downloadLocalFile(
                 'TutorFlow-statement-' + today + '.csv',
                 '\uFEFF' + csv,
                 'text/csv;charset=utf-8',
-              );
+              ).catch(() => setStatus('Could not export this statement.'));
             }}
           />
         )}
