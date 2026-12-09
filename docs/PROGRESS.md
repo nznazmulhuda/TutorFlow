@@ -83,3 +83,5 @@
 - Milestone 5 core Web sections are implemented but not formally accepted. Caveats still include expense editing via reversal/re-entry rather than overwriting, local-only academic and financial records, and no signed-in end-to-end acceptance or native/production verification.
 
 - Expenses can now be corrected from history using prefilled details and a required reason. The original is retained and a reversal and replacement are added in one local transaction. Retry IDs prevent duplicate correction entries; financial reports use the corrected dates and amounts. Full browser interaction QA is still pending.
+
+- Local Web readiness pass: lint, typecheck, and all 82 tests from `pnpm test` passed (52 validation, 19 API, 9 mobile unit, 2 sync). See [WEB_ACCEPTANCE.md](WEB_ACCEPTANCE.md) for the remaining synthetic and signed-in browser checks. This does not certify the native or production milestones.
