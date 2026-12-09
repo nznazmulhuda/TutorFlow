@@ -11,3 +11,11 @@ Milestone 0 currently proves local persistence and an isolated sync round trip, 
 ## Local safety
 
 The compatibility sync server only exists inside an automated test. It uses synthetic rows, in-memory storage and Fastify injection. It is not an HTTP route of the development or deployment server. Actual Vercel deployment and cloud projects require authorized access, quotas and plan suitability.
+
+### Browser workspace boundary
+
+Expo Router mounts the browser workspace only after Firebase reports a verified email and the profile API returns a saved profile for that authenticated tutor. Loading, missing-profile, signed-out, and unavailable states are distinct. Firebase token rotation does not continually reload an active workspace; changing account or signing out cancels an outstanding profile request and discards workspace state. Fastify still authenticates each protected request. The UI guard is not a replacement for server authorization.
+
+Workspace appearance is a device-local UI preference stored under the current tutor's identity. It is separate from tuition records and sync. The initial workspace exposes Home and More; it intentionally makes no student, payment, or timetable claims before those modules exist.
+
+A new workspace visit currently needs the profile-service response to establish access. Device-local tuition storage and account-scoped offline re-entry are separate work; the current route does not claim to support a cold offline launch.

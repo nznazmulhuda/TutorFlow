@@ -60,12 +60,19 @@ test('verified tutor saves their profile and sees it again after reloading', asy
     return route.abort();
   });
 
+  await page.goto('/workspace');
+  await expect(page).toHaveURL(/\/sign-in$/);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+
   await page.goto('/');
   await page.getByRole('link', { name: 'Preview sign-in' }).click();
   await page.getByRole('textbox', { name: 'Email address' }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill('fixture-only-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
+  await page.getByRole('textbox', { name: 'Display name' }).waitFor();
+  await page.goto('/workspace/more');
+  await expect(page).toHaveURL(/\/sign-in$/);
   await page.getByRole('textbox', { name: 'Display name' }).fill('Fixture Tutor');
   await expect(page.getByRole('textbox', { name: 'Time zone' })).toHaveValue('Asia/Dhaka');
   await page.getByRole('button', { name: 'Save tutor profile' }).click();
@@ -77,6 +84,30 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   await expect(page.getByRole('heading', { name: 'Fixture Tutor' })).toBeVisible();
   expect(saves).toBe(1);
   expect(outbound).toEqual([]);
+  await page.getByRole('link', { name: 'Open workspace' }).click();
+  await expect(page.getByRole('heading', { name: 'Welcome, Fixture Tutor' })).toBeVisible();
+
+  await page.getByText('More', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible();
+  await page.getByRole('radio', { name: 'Light', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Light', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await page.reload();
+  await expect(page.getByRole('radio', { name: 'Light', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await page.screenshot({ path: test.info().outputPath('workspace-appearance-desktop.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: test.info().outputPath('workspace-appearance-mobile.png') });
+
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await page.goto('/workspace/more');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByText('Fixture Tutor')).toHaveCount(0);
+  expect(outbound).toEqual([]);
 });

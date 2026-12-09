@@ -1,0 +1,63 @@
+import { Redirect, Tabs } from 'expo-router';
+import { useState } from 'react';
+import { Platform, Text, View } from 'react-native';
+import { MainButton } from '../../src/auth/auth-controls';
+import { WorkspaceContext, useWorkspaceAccess } from '../../src/workspace/access';
+import { useAppearance, WorkspaceAppearance } from '../../src/workspace/appearance';
+
+function WorkspaceTabs() {
+  const { palette } = useAppearance();
+  return (
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        sceneStyle: { backgroundColor: palette.background },
+        tabBarStyle: {
+          height: 60,
+          borderTopColor: palette.border,
+          backgroundColor: palette.surface,
+        },
+        tabBarActiveTintColor: palette.accent,
+        tabBarInactiveTintColor: palette.secondary,
+        tabBarLabelStyle: { fontSize: 14, fontWeight: '600' },
+        tabBarShowLabel: true,
+      }}
+    >
+      <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: () => null }} />
+      <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: () => null }} />
+    </Tabs>
+  );
+}
+
+export default function WorkspaceLayout() {
+  const [retry, setRetry] = useState(0);
+  const access = useWorkspaceAccess(retry);
+
+  if (Platform.OS !== 'web' || access.state === 'onboarding') return <Redirect href="/sign-in" />;
+  if (access.state !== 'ready') {
+    return (
+      <View className="flex-1 items-center justify-center bg-flow-bg p-5">
+        {access.state === 'loading' ? (
+          <Text accessibilityLiveRegion="polite" className="text-flow-secondary">
+            Checking workspace access…
+          </Text>
+        ) : (
+          <View className="w-full max-w-sm gap-4">
+            <Text accessibilityRole="alert" className="text-base leading-6 text-flow-text">
+              TutorFlow could not verify access to your workspace. Check your connection and try
+              again.
+            </Text>
+            <MainButton label="Check again" onPress={() => setRetry((previous) => previous + 1)} />
+          </View>
+        )}
+      </View>
+    );
+  }
+  return (
+    <WorkspaceContext.Provider value={access}>
+      <WorkspaceAppearance key={access.tutorId} tutorId={access.tutorId}>
+        <WorkspaceTabs />
+      </WorkspaceAppearance>
+    </WorkspaceContext.Provider>
+  );
+}

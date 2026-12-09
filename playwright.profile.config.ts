@@ -10,8 +10,7 @@ export default defineConfig({
     headless: true,
   },
   webServer: {
-    command:
-      'python3 -m http.server 4174 --bind 127.0.0.1 --directory apps/mobile/dist-profile-fixture',
+    command: 'python3 scripts/serve-web-fixture.py',
     url: 'http://127.0.0.1:4174',
     reuseExistingServer: false,
   },

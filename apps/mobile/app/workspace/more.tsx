@@ -1,0 +1,103 @@
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { useWorkspace } from '../../src/workspace/access';
+import { appearanceChoices, useAppearance } from '../../src/workspace/appearance';
+import { WorkspacePage } from '../../src/workspace/page';
+
+export default function WorkspaceMore() {
+  const { profile, signOut } = useWorkspace();
+  const { appearance, choose, palette } = useAppearance();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  async function run(work: () => Promise<void>, failure: string) {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await work();
+    } catch {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <WorkspacePage title="More">
+      <View
+        className="gap-1 rounded-xl border p-5"
+        style={{ borderColor: palette.border, backgroundColor: palette.surface }}
+      >
+        <Text
+          accessibilityRole="header"
+          style={{ color: palette.text }}
+          className="text-lg font-semibold"
+        >
+          Tutor profile
+        </Text>
+        <Text style={{ color: palette.secondary }} className="text-base">
+          {profile.displayName}
+        </Text>
+        <Text style={{ color: palette.secondary }} className="text-base">
+          {profile.timezone} · {profile.currency}
+        </Text>
+      </View>
+      <View className="gap-3">
+        <Text
+          accessibilityRole="header"
+          style={{ color: palette.text }}
+          className="text-lg font-semibold"
+        >
+          Appearance
+        </Text>
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Appearance"
+          className="flex-row flex-wrap gap-2"
+        >
+          {appearanceChoices.map((mode) => (
+            <Pressable
+              key={mode}
+              accessibilityRole="radio"
+              accessibilityLabel={mode[0].toUpperCase() + mode.slice(1)}
+              aria-checked={appearance === mode}
+              accessibilityState={{ checked: appearance === mode, disabled: busy }}
+              disabled={busy}
+              onPress={() =>
+                void run(() => choose(mode), 'This device could not save your appearance.')
+              }
+              className="min-h-12 justify-center rounded-xl border px-4"
+              style={{
+                borderColor: appearance === mode ? palette.accent : palette.border,
+                backgroundColor: palette.surface,
+              }}
+            >
+              <Text
+                style={{ color: appearance === mode ? palette.accent : palette.text }}
+                className="text-base capitalize"
+              >
+                {mode}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+      {error && (
+        <Text accessibilityRole="alert" style={{ color: palette.danger }}>
+          {error}
+        </Text>
+      )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled: busy }}
+        disabled={busy}
+        onPress={() => void run(signOut, 'Could not sign out. Please try again.')}
+        className="min-h-12 self-start justify-center"
+      >
+        <Text style={{ color: palette.accent }} className="text-base font-semibold">
+          Sign out
+        </Text>
+      </Pressable>
+    </WorkspacePage>
+  );
+}

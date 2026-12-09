@@ -1,6 +1,7 @@
 import { tutorProfileInput } from '@tutorflow/validation';
 import type { TutorProfile } from '@tutorflow/validation';
 import type { User } from 'firebase/auth';
+import { Link } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import { fieldClass, MainButton, TextAction } from './auth-controls';
@@ -185,6 +186,15 @@ export function TutorProfileScreen({
             <Text className="text-sm text-flow-secondary">Time zone: {state.profile.timezone}</Text>
             <Text className="text-sm text-flow-secondary">Currency: {state.profile.currency}</Text>
           </View>
+        )}
+        {state.kind === 'saved' && (
+          <Link
+            href="/workspace"
+            replace
+            className="self-start rounded-xl bg-flow-primary px-4 py-3 text-base font-semibold text-flow-bg"
+          >
+            Open workspace
+          </Link>
         )}
         {error && (
           <Text accessibilityRole="alert" className="text-sm text-flow-error">
