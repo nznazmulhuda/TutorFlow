@@ -13,15 +13,7 @@ export function amountMinor(value: string) {
   return Number(amount);
 }
 
-export function taka(value: number) {
-  const amount = BigInt(value);
-  return (
-    '৳' +
-    new Intl.NumberFormat('en-BD').format(amount / 100n) +
-    '.' +
-    String(amount % 100n).padStart(2, '0')
-  );
-}
+export { taka } from './format-taka';
 
 export function Card({ title, children }: { title: string; children: ReactNode }) {
   const { palette } = useAppearance();
