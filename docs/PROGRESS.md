@@ -109,3 +109,11 @@
 - Added an additive PostgreSQL migration and opt-in authenticated WatermelonDB endpoints for homework, syllabus and exams. The backend uses the existing transactional per-tutor revision clock, checks the student belongs to the same tutor, validates each domain payload, preserves tombstones, and permits only supported status/marks changes. Synthetic PostgreSQL/Fastify tests cover retry, tenant isolation, rollback and stale changes. This is backend readiness only: the Android client is not wired to these endpoints yet, the Neon migration has not been applied, and scheduling and finance sync remain out of scope for this slice.
 
 - The academic API is now wired into the opt-in client. Homework, syllabus and exams are saved before networking, then sent after their student parent is synced. An actual two-client WatermelonDB / isolated PostgreSQL fixture verified offline creation, interrupted response recovery, no duplicate inserts and tenant isolation across all three collections. Flags remain off, no Neon writes were made and no APK build was started.
+
+### Weekly scheduling cloud foundation (local dev)
+
+- Added recurring weekly rule conflict detection and tenant-safe storage (migration 0003).
+- Isolated tests cover retries, revision checkpoints, midnight travel buffers,
+  date boundaries, concurrent proposals, student tenant isolation and atomic rollback.
+- Makeups, attendance, mobile transport and live Neon validation remain open.
+  APK work remains paused.

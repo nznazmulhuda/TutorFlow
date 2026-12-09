@@ -93,3 +93,18 @@ Homework, syllabus and exams each keep their own version-1 WatermelonDB database
 The new API routes are `/api/v1/sync/academic/:collection/pull` and `/api/v1/sync/academic/:collection/push`. They share the database's transactionally locked tutor clock, strictly validate academic snapshots, scope records by verified Firebase tutor and student, and retain deletion tombstones. Homework status cannot regress, and an existing row cannot be reassigned to a different student. Only options already editable in the app can change.
 
 Rollout is off by default. Both sides require their existing student sync opt-in and a separate academic switch; the server also needs the additive migration 0002. Do not apply migrations or enable sync on a real environment without scope and a verified test target. The two-client synthetic round trip passed for all three collections, including a lost response after commit, no duplicated record, and a second tutor seeing no records. Actual phone persistence, real Neon reconnect, scheduling and finance sync remain unverified or unimplemented.
+
+### Scheduling aggregate: weekly backend foundation
+
+Migration 0003 adds tutor-scoped weekly rules referencing an existing synced
+student. The repository uses the shared revision lock and receipts; retrying
+the same rule cannot create duplicate rows. It rejects overlapping recurring
+classes, including travel buffers that cross midnight, within the actual
+effective date ranges. This slice accepts Asia/Dhaka rules from 2010 onward.
+Rules are append-only here: edits and deletion are blocked so historical
+occurrence IDs cannot be rewritten.
+
+There is intentionally no HTTP route or mobile rollout yet. Replacements and
+attendance must be added to the same Watermelon checkpoint and committed
+atomically before exposing it. Nonempty child-table changes are refused, not
+dropped. Migration 0003 is tested in an isolated PostgreSQL fixture only.

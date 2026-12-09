@@ -166,3 +166,24 @@ export const academicSyncEntries = pgTable(
     ),
   ],
 );
+
+export const weeklyScheduleSyncEntries = pgTable(
+  'weekly_schedule_sync_entries',
+  {
+    tutorId: tutorId(),
+    id: text('id').notNull(),
+    studentId: text('student_id').notNull(),
+    timezone: text('timezone').notNull(),
+    rule: jsonb('rule').notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.id] }),
+    foreignKey({
+      name: 'weekly_schedule_sync_student_tenant_fk',
+      columns: [row.tutorId, row.studentId],
+      foreignColumns: [students.tutorId, students.id],
+    }).onDelete('restrict'),
+    index('weekly_schedule_sync_by_student').on(row.tutorId, row.studentId),
+    check('weekly_schedule_sync_dhaka_only', sql`${row.timezone} = 'Asia/Dhaka'`),
+  ],
+);
