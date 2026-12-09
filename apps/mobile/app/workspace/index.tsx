@@ -114,9 +114,7 @@ export default function WorkspaceHome() {
       })().catch((reason: unknown) => {
         if (active) {
           setSummary(undefined);
-          setMessage(
-            reason instanceof Error ? reason.message : 'Could not load this browser’s dashboard.',
-          );
+          setMessage(reason instanceof Error ? reason.message : 'Could not load the dashboard.');
         }
       });
       return () => {

@@ -214,7 +214,7 @@ export default function ScheduleScreen() {
       setDraft(initialDraft(today));
       setStudentId('');
       setDays([]);
-      setMessage('Weekly schedule saved in this browser.');
+      setMessage('Weekly schedule saved in this device.');
     } catch (error) {
       setProblem(error instanceof Error ? error.message : 'Could not save the schedule.');
     } finally {

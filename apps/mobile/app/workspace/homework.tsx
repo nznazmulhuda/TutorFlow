@@ -109,7 +109,7 @@ export default function HomeworkScreen() {
   return (
     <WorkspacePage title="Homework">
       <Text style={{ color: palette.secondary }}>
-        Track assignments per student. Homework stays in this browser.
+        Track assignments per student. Homework stays in this device.
       </Text>
       <View className="flex-row flex-wrap gap-2">
         {students.map((item) => (

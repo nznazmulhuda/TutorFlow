@@ -59,3 +59,21 @@ test('writes only validated fields and treats profile-not-found differently from
   );
   await expect(client.load()).rejects.toThrow('Could not connect to your profile');
 });
+
+test('refreshes a verification-stale token once but does not retry an origin denial', async () => {
+  const getToken = jest.fn().mockResolvedValue('test-token');
+  const request = jest
+    .fn()
+    .mockResolvedValueOnce({
+      status: 403,
+      json: async () => ({ error: 'EMAIL_VERIFICATION_REQUIRED' }),
+    })
+    .mockResolvedValueOnce({ status: 200, ok: true, json: async () => data })
+    .mockResolvedValueOnce({ status: 403, json: async () => ({ error: 'ORIGIN_NOT_ALLOWED' }) });
+  const client = makeProfileClient(webApi, getToken, request)!;
+
+  await expect(client.load()).resolves.toEqual(data);
+  await expect(client.load()).rejects.toMatchObject({ status: 403 });
+  expect(getToken.mock.calls).toEqual([[false], [true], [false]]);
+  expect(request).toHaveBeenCalledTimes(3);
+});

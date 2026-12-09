@@ -447,7 +447,7 @@ export default function PaymentsScreen() {
   return (
     <WorkspacePage title="Payments">
       <Text style={{ color: palette.secondary }}>
-        Track tuition invoices and payments in this browser. No money is sent from TutorFlow.
+        Track tuition invoices and payments in this device. No money is sent from TutorFlow.
       </Text>
       {!!issue && (
         <Text accessibilityRole="alert" style={{ color: palette.danger }}>

@@ -28,7 +28,7 @@ export function WorkspacePage({ title, children }: { title: string; children: Re
             style={{ color: palette.secondary }}
             className="text-sm"
           >
-            Offline view. Changes stay in this browser.
+            Offline view. Changes stay in this device.
           </Text>
         )}
         {children}

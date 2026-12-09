@@ -80,7 +80,15 @@ export function makeProfileClient(input: string | undefined, getToken: GetToken,
     }
 
     const first = await sendOnce(false);
-    const response = first.status === 401 ? await sendOnce(true) : first;
+    // The auth listener can render the profile as soon as reload() sees
+    // email verification, before Firebase has issued the updated ID token.
+    const forbidden = first.status === 403 ? await first.json().catch(() => null) : null;
+    const unverifiedToken =
+      forbidden !== null &&
+      typeof forbidden === 'object' &&
+      'error' in forbidden &&
+      forbidden.error === 'EMAIL_VERIFICATION_REQUIRED';
+    const response = first.status === 401 || unverifiedToken ? await sendOnce(true) : first;
     if (method === 'GET' && response.status === 404) {
       const problem: unknown = await response.json().catch(() => null);
       if (
