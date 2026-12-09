@@ -130,3 +130,17 @@ this by default.
 Migrations 0003 and 0004 and the interrupted push/reconnect round trip were
 tested in isolated PostgreSQL and Watermelon fixtures, not on a real phone
 or hosted Neon.
+
+### Billing sync: plan, pause and invoice storage
+
+Migration 0005 adds append-only tenant-scoped plan versions, tuition pauses
+and issued invoices. Stable business keys prevent duplicate versions and
+periods across devices. A submitted invoice must exactly match a server-derived
+period, integer amount and eligible finalized attendance. Makeups keep their
+original class identity, and only completed classes qualify. An existing
+invoice cannot be retroactively changed by a new plan or pause.
+
+This is repository-only. Payments, allocations, corrections and expenses
+are not enabled for cloud sync until their commands and dependencies can
+be replayed safely in the same billing checkpoint. Migration 0005 has not
+been applied to live Neon.

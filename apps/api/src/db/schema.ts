@@ -216,3 +216,33 @@ export const scheduleOccurrenceSyncEntries = pgTable(
     ),
   ],
 );
+
+export const billingSyncEntries = pgTable(
+  'billing_sync_entries',
+  {
+    tutorId: tutorId(),
+    collection: text('collection').notNull(),
+    id: text('id').notNull(),
+    studentId: text('student_id').notNull(),
+    businessKey: text('business_key').notNull(),
+    snapshot: jsonb('snapshot').notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.collection, row.id] }),
+    foreignKey({
+      name: 'billing_sync_student_tenant_fk',
+      columns: [row.tutorId, row.studentId],
+      foreignColumns: [students.tutorId, students.id],
+    }).onDelete('restrict'),
+    uniqueIndex('billing_sync_unique_business_key').on(
+      row.tutorId,
+      row.collection,
+      row.studentId,
+      row.businessKey,
+    ),
+    check(
+      'billing_sync_collection',
+      sql`${row.collection} in ('local_billing_plans', 'local_billing_invoices', 'local_billing_pauses')`,
+    ),
+  ],
+);

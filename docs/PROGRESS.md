@@ -129,3 +129,9 @@
 - Opt-in Fastify endpoint and Android foreground/reconnect wiring for weekly rules, makeup and attendance.
 - Isolated two-client round trip passed for offline writes, lost server acknowledgment, retry and tutor isolation.
 - Device SQLite/restart, real Neon, large offline backlog handling, conflict resolution and finance remain open.
+
+### Billing plan and invoice sync foundation (local dev)
+
+- Added append-only plans, pauses and deterministic invoices with isolated PostgreSQL tests.
+- Server computes invoice amounts and class eligibility from stored inputs rather than trusting the client.
+- Payment ledger, expenses and Android billing transport remain open.
