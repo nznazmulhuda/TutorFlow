@@ -1,6 +1,13 @@
 import { Database, Model, Q, appSchema, tableSchema } from '@nozbe/watermelondb';
+import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
-import { studentCreate, studentStatuses, type StudentCreate } from '@tutorflow/validation';
+import {
+  guardianCreate,
+  studentCreate,
+  studentStatuses,
+  type GuardianCreate,
+  type StudentCreate,
+} from '@tutorflow/validation';
 
 type Status = (typeof studentStatuses)[number];
 type Input = ReturnType<typeof studentCreate.parse>;
@@ -30,8 +37,24 @@ const fields = {
 } as const;
 
 const entries = Object.entries(fields) as [keyof Input, (typeof fields)[keyof Input]][];
+const guardianTable = tableSchema({
+  name: 'guardians',
+  columns: [
+    { name: 'full_name', type: 'string' },
+    { name: 'phone', type: 'string', isOptional: true },
+  ],
+});
+const guardianLinkTable = tableSchema({
+  name: 'student_guardians',
+  columns: [
+    { name: 'student_id', type: 'string', isIndexed: true },
+    { name: 'guardian_id', type: 'string', isIndexed: true },
+    { name: 'relationship', type: 'string', isOptional: true },
+  ],
+});
+
 const schema = appSchema({
-  version: 1,
+  version: 2,
   tables: [
     tableSchema({
       name: 'students',
@@ -44,8 +67,62 @@ const schema = appSchema({
         { name: 'status', type: 'string', isIndexed: true },
       ],
     }),
+    guardianTable,
+    guardianLinkTable,
   ],
 });
+
+const migrations = schemaMigrations({
+  migrations: [
+    {
+      toVersion: 2,
+      steps: [
+        createTable({ name: guardianTable.name, columns: guardianTable.columnArray }),
+        createTable({ name: guardianLinkTable.name, columns: guardianLinkTable.columnArray }),
+      ],
+    },
+  ],
+});
+
+type GuardianInput = ReturnType<typeof guardianCreate.parse>;
+export type LocalGuardian = {
+  id: string;
+  fullName: string;
+  phone: string | null;
+  relationship: string | null;
+};
+
+class GuardianRecord extends Model {
+  static table = 'guardians';
+  get fullName() {
+    return String(this._getRaw('full_name'));
+  }
+  get phone() {
+    return this._getRaw('phone') as string | null;
+  }
+  setFields(input: GuardianInput) {
+    this._setRaw('full_name', input.fullName);
+    this._setRaw('phone', input.phone ?? null);
+  }
+}
+
+class GuardianLink extends Model {
+  static table = 'student_guardians';
+  get studentId() {
+    return String(this._getRaw('student_id'));
+  }
+  get guardianId() {
+    return String(this._getRaw('guardian_id'));
+  }
+  get relationship() {
+    return this._getRaw('relationship') as string | null;
+  }
+  setFields(student: string, guardian: string, relationship?: string | null) {
+    this._setRaw('student_id', student);
+    this._setRaw('guardian_id', guardian);
+    this._setRaw('relationship', relationship ?? null);
+  }
+}
 
 class StudentRecord extends Model {
   static table = 'students';
@@ -96,6 +173,7 @@ function createStudentStore(name: string) {
     adapter: new LokiJSAdapter({
       dbName: name,
       schema,
+      migrations,
       useWebWorker: false,
       useIncrementalIndexedDB: true,
       extraLokiOptions: { autosaveInterval: 300 },
@@ -109,9 +187,25 @@ function createStudentStore(name: string) {
           fail('Local storage changed in another tab. Reload before editing again.'),
       },
     }),
-    modelClasses: [StudentRecord],
+    modelClasses: [StudentRecord, GuardianRecord, GuardianLink],
   });
   const records = db.get<StudentRecord>('students');
+  const guardians = db.get<GuardianRecord>('guardians');
+  const links = db.get<GuardianLink>('student_guardians');
+
+  async function requireEditable(studentId: string) {
+    ensureWritable();
+    const student = await records.find(studentId);
+    if (student.toStudent().status === 'archived')
+      throw new Error('Restore this student before editing guardians.');
+  }
+
+  async function linkedGuardian(studentId: string, linkId: string) {
+    const link = await links.find(linkId);
+    if (link.studentId !== studentId)
+      throw new Error('That guardian is not linked to this student.');
+    return { link, guardian: await guardians.find(link.guardianId) };
+  }
 
   return {
     onStorageIssue(listener: (message: string) => void) {
@@ -143,6 +237,55 @@ function createStudentStore(name: string) {
         if (model.toStudent().status === 'archived')
           throw new Error('Restore this student before editing.');
         await model.update((draft) => draft.setFields(input));
+      });
+    },
+    async listGuardians(studentId: string) {
+      return db.read(async () => {
+        await records.find(studentId);
+        const found = await links.query(Q.where('student_id', studentId)).fetch();
+        return Promise.all(
+          found.map(async (link): Promise<LocalGuardian> => {
+            const guardian = await guardians.find(link.guardianId);
+            return {
+              id: link.id,
+              fullName: guardian.fullName,
+              phone: guardian.phone,
+              relationship: link.relationship,
+            };
+          }),
+        );
+      });
+    },
+    async saveGuardian(studentId: string, values: GuardianCreate, linkId?: string) {
+      const input = guardianCreate.parse(values);
+      await db.write(async () => {
+        await requireEditable(studentId);
+        if (linkId) {
+          const { link, guardian } = await linkedGuardian(studentId, linkId);
+          await db.batch(
+            guardian.prepareUpdate((draft) => draft.setFields(input)),
+            link.prepareUpdate((draft) =>
+              draft.setFields(studentId, guardian.id, input.relationship),
+            ),
+          );
+        } else {
+          const guardian = guardians.prepareCreate((draft) => draft.setFields(input));
+          const link = links.prepareCreate((draft) =>
+            draft.setFields(studentId, guardian.id, input.relationship),
+          );
+          await db.batch(guardian, link);
+        }
+      });
+    },
+    async removeGuardian(studentId: string, linkId: string) {
+      await db.write(async () => {
+        await requireEditable(studentId);
+        const { link, guardian } = await linkedGuardian(studentId, linkId);
+        const linkCount = await links.query(Q.where('guardian_id', guardian.id)).fetchCount();
+        await db.batch(
+          link.prepareMarkAsDeleted(),
+          ...(linkCount === 1 ? [guardian.prepareMarkAsDeleted()] : []),
+        );
       });
     },
     async setArchived(id: string, archived: boolean) {

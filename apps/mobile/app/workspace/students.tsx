@@ -2,6 +2,7 @@ import { studentCreate, type StudentCreate } from '@tutorflow/validation';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { MainButton } from '../../src/auth/auth-controls';
+import { GuardianPanel } from '../../src/students/guardian-panel';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
@@ -58,6 +59,7 @@ export default function StudentsScreen() {
   const [store, setStore] = useState<Store>();
   const [rows, setRows] = useState<LocalStudent[]>([]);
   const [form, setForm] = useState<{ id?: string; draft: Draft }>();
+  const [guardianStudent, setGuardianStudent] = useState<LocalStudent>();
   const [search, setSearch] = useState('');
   const [archived, setArchived] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -163,7 +165,16 @@ export default function StudentsScreen() {
       {!store && !storageIssue && (
         <Text style={{ color: palette.secondary }}>Opening student records…</Text>
       )}
-      {store && !form && (
+      {store && guardianStudent && (
+        <GuardianPanel
+          key={guardianStudent.id}
+          student={guardianStudent}
+          store={store}
+          blocked={!!storageIssue}
+          onBack={() => setGuardianStudent(undefined)}
+        />
+      )}
+      {store && !form && !guardianStudent && (
         <>
           {!archived && (
             <MainButton
@@ -216,6 +227,18 @@ export default function StudentsScreen() {
                 <Text style={{ color: palette.secondary }}>{row.institution}</Text>
               )}
               <View className="flex-row flex-wrap gap-4">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Guardians for ${row.fullName}`}
+                  disabled={busy}
+                  className="min-h-12 justify-center"
+                  onPress={() => {
+                    setError(undefined);
+                    setGuardianStudent(row);
+                  }}
+                >
+                  <Text style={{ color: palette.accent }}>Guardians</Text>
+                </Pressable>
                 {!archived && (
                   <Pressable
                     accessibilityRole="button"

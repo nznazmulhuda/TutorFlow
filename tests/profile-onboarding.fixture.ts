@@ -20,6 +20,7 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   const otherToken = tokenFor(otherUid);
   let stored: Record<string, unknown> | undefined;
   let saves = 0;
+  let legacy = Boolean(process.env.TUTORFLOW_LEGACY_FIXTURE);
   const outbound: string[] = [];
   const cors = {
     'Access-Control-Allow-Origin': fixtureOrigin,
@@ -29,7 +30,10 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   await page.route('**/*', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    if (url.origin === fixtureOrigin) return route.continue();
+    if (url.origin === fixtureOrigin) {
+      if (!legacy) return route.continue();
+      return route.continue({ url: fixtureOrigin + '/__legacy' + url.pathname + url.search });
+    }
     if (url.origin === 'https://identitytoolkit.googleapis.com') {
       if (url.pathname === '/v1/accounts:signInWithPassword') {
         const suppliedEmail = request.postDataJSON().email;
@@ -179,6 +183,76 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   await page.getByRole('button', { name: 'Restore Renamed Student' }).click();
   await archivedOnDisk('active');
   await page.getByRole('button', { name: 'Show current students' }).click();
+  await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
+
+  // In the optional migration test all records so far came from the actual v1 bundle.
+  legacy = false;
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
+  await page.context().setOffline(true);
+  await page.getByRole('button', { name: 'Guardians for Renamed Student' }).click();
+  await page.getByRole('button', { name: 'Add guardian' }).click();
+  await page.getByRole('textbox', { name: 'Guardian name' }).fill('Synthetic Guardian');
+  await page.getByRole('textbox', { name: 'Guardian phone' }).fill('01700 654321');
+  await page.getByRole('textbox', { name: 'Relationship to student' }).fill('Parent');
+  await page.getByRole('button', { name: 'Save guardian' }).click();
+  await expect(page.getByText('Synthetic Guardian', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Synthetic Guardian' }).click();
+  await page.getByRole('textbox', { name: 'Guardian name' }).fill('Renamed Guardian');
+  await page.getByRole('button', { name: 'Save guardian' }).click();
+  await expect(page.getByText('Renamed Guardian', { exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const name = (await indexedDB.databases()).find(({ name }) =>
+          name?.startsWith('tutorflow-students-v1-'),
+        )?.name;
+        if (!name) return false;
+        return new Promise<boolean>((resolve, reject) => {
+          const open = indexedDB.open(name, 1);
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction('LokiIncrementalData', 'readonly');
+            const read = tx.objectStore('LokiIncrementalData').getAll();
+            tx.oncomplete = () => {
+              db.close();
+              const chunk = (table: string) =>
+                read.result
+                  .filter((item) => item.key.startsWith(table + '.chunk.'))
+                  .flatMap((item) => JSON.parse(item.value));
+              const guardian = chunk('guardians').find(
+                (row) => row.full_name === 'Renamed Guardian',
+              );
+              const student = chunk('students').find((row) => row.full_name === 'Renamed Student');
+              resolve(
+                !!guardian &&
+                  !!student &&
+                  chunk('student_guardians').some(
+                    (row) =>
+                      row.guardian_id === guardian.id &&
+                      row.student_id === student.id &&
+                      row.relationship === 'Parent',
+                  ),
+              );
+            };
+            tx.onerror = () => {
+              db.close();
+              reject(tx.error);
+            };
+          };
+        });
+      }),
+    )
+    .toBe(true);
+  await page.context().setOffline(false);
+  await page.reload();
+  await page.getByRole('button', { name: 'Guardians for Renamed Student' }).click();
+  await expect(page.getByText('Renamed Guardian', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove Renamed Guardian', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm guardian removal' }).click();
+  await expect(page.getByText('No guardians linked.')).toBeVisible();
+  await page.getByRole('button', { name: 'Back to student list' }).click();
   await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
 
   await page.getByText('More', { exact: true }).click();
