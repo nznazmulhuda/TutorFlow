@@ -1,0 +1,308 @@
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Pressable, Text, TextInput, View } from 'react-native';
+import {
+  addCalendarDays,
+  createWallClock,
+  occurrencesConflict,
+  weeklyOccurrences,
+  weeklyScheduleInput,
+} from '@tutorflow/validation';
+import { MainButton } from '../../src/auth/auth-controls';
+import type { LocalSchedule } from '../../src/scheduling/store';
+import { openStudentStore, type LocalStudent } from '../../src/students/store';
+import { useWorkspace } from '../../src/workspace/access';
+import { useAppearance } from '../../src/workspace/appearance';
+import { WorkspacePage } from '../../src/workspace/page';
+
+const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const fields = [
+  ['title', 'Class title', 'Mathematics'],
+  ['startsOn', 'First date', 'YYYY-MM-DD'],
+  ['endsOn', 'Last date (optional)', 'YYYY-MM-DD'],
+  ['startTime', 'Start time (24-hour)', '16:00'],
+  ['durationMinutes', 'Class duration (minutes)', '60'],
+  ['travelBufferMinutes', 'Travel buffer (minutes)', '0'],
+] as const;
+
+function initialDraft(today: string) {
+  return {
+    title: '',
+    startsOn: today,
+    endsOn: '',
+    startTime: '',
+    durationMinutes: '60',
+    travelBufferMinutes: '0',
+  };
+}
+
+export default function ScheduleScreen() {
+  const { tutorId, profile } = useWorkspace();
+  const { palette } = useAppearance();
+  const timezone = profile.timezone;
+  const today = createWallClock(timezone).dateAt(Date.now());
+  const [draft, setDraft] = useState(() => initialDraft(today));
+  const [days, setDays] = useState<number[]>([]);
+  const [studentId, setStudentId] = useState('');
+  const [students, setStudents] = useState<LocalStudent[]>([]);
+  const [schedules, setSchedules] = useState<LocalSchedule[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const [problem, setProblem] = useState('');
+  const [storageIssue, setStorageIssue] = useState('');
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      let release: (() => void) | undefined;
+      setLoading(true);
+      void openStudentStore(tutorId)
+        .then(async (store) => {
+          if (!active) return;
+          release = store.onStorageIssue((issue) => {
+            if (active) setStorageIssue(issue);
+          });
+          const [people, rules] = await Promise.all([store.list(), store.listSchedules()]);
+          if (active) {
+            setStudents(people);
+            setSchedules(rules);
+          }
+        })
+        .catch((error: unknown) => {
+          if (active)
+            setStorageIssue(error instanceof Error ? error.message : 'Could not load schedules.');
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+        release?.();
+      };
+    }, [tutorId]),
+  );
+
+  const activeStudents = students.filter((student) => student.status !== 'archived');
+  const names = new Map(students.map((student) => [student.id, student.fullName]));
+  const through = addCalendarDays(today, 6);
+  const next = schedules
+    .flatMap((rule) =>
+      weeklyOccurrences(rule, today, through, rule.timezone).occurrences.map((occurrence) => ({
+        ...occurrence,
+        rule,
+      })),
+    )
+    .sort((a, b) => a.startsAt - b.startsAt);
+
+  async function save() {
+    setProblem('');
+    setMessage('');
+    const parsed = weeklyScheduleInput.safeParse({
+      ...draft,
+      studentId,
+      weekdays: days,
+      endsOn: draft.endsOn.trim() || null,
+      durationMinutes: Number(draft.durationMinutes),
+      travelBufferMinutes: Number(draft.travelBufferMinutes),
+    });
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const field = issue?.path[0];
+      const label = fields.find(([name]) => name === field)?.[1];
+      setProblem(
+        field === 'studentId'
+          ? 'Choose a student.'
+          : field === 'weekdays'
+            ? 'Choose at least one weekday.'
+            : label
+              ? `Check the ${label.toLowerCase()} field.`
+              : 'Check the schedule details.',
+      );
+      return;
+    }
+    const candidate = parsed.data;
+    const from = candidate.startsOn;
+    // Include neighboring calendar days to detect an overlap across midnight.
+    const until = addCalendarDays(from, 55);
+    const proposed = weeklyOccurrences(candidate, from, until, timezone);
+    if (proposed.ambiguousDates.length) {
+      setProblem('This start time is ambiguous during a clock change. Choose another time.');
+      return;
+    }
+    if (!proposed.occurrences.length) {
+      setProblem('There is no class on the selected weekdays within the date range.');
+      return;
+    }
+    const conflict = schedules.find((rule) =>
+      weeklyOccurrences(
+        rule,
+        addCalendarDays(from, -2),
+        addCalendarDays(until, 2),
+        rule.timezone,
+      ).occurrences.some((existing) =>
+        proposed.occurrences.some((occurrence) => occurrencesConflict(existing, occurrence)),
+      ),
+    );
+    if (conflict) {
+      setProblem(`Overlaps with ${conflict.title}, including travel time.`);
+      return;
+    }
+    setSaving(true);
+    try {
+      const store = await openStudentStore(tutorId);
+      const created = await store.createSchedule(candidate, timezone);
+      setSchedules((previous) => [...previous, created]);
+      setDraft(initialDraft(today));
+      setStudentId('');
+      setDays([]);
+      setMessage('Weekly schedule saved in this browser.');
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'Could not save the schedule.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <WorkspacePage title="Schedule">
+      <Text style={{ color: palette.secondary }}>Weekly classes · {timezone}</Text>
+      {!!storageIssue && (
+        <Text accessibilityRole="alert" style={{ color: palette.danger }}>
+          {storageIssue}
+        </Text>
+      )}
+      {loading ? (
+        <Text style={{ color: palette.secondary }}>Loading schedules…</Text>
+      ) : (
+        <>
+          <View
+            className="gap-3 rounded-2xl border p-4"
+            style={{ backgroundColor: palette.surface, borderColor: palette.border }}
+          >
+            <Text
+              accessibilityRole="header"
+              className="text-xl font-semibold"
+              style={{ color: palette.text }}
+            >
+              Upcoming seven days
+            </Text>
+            {!next.length && (
+              <Text style={{ color: palette.secondary }}>No classes scheduled in this period.</Text>
+            )}
+            {next.map(({ startsAt, localDate, rule }) => (
+              <View
+                key={rule.id + '-' + startsAt}
+                className="gap-1 border-t py-2"
+                style={{ borderColor: palette.border }}
+              >
+                <Text className="font-semibold" style={{ color: palette.text }}>
+                  {rule.title} · {names.get(rule.studentId) ?? 'Student'}
+                </Text>
+                <Text style={{ color: palette.secondary }}>
+                  {localDate} · {rule.startTime} · {rule.durationMinutes} min · {rule.timezone}
+                </Text>
+              </View>
+            ))}
+          </View>
+
+          <View
+            className="gap-4 rounded-2xl border p-4"
+            style={{ backgroundColor: palette.surface, borderColor: palette.border }}
+          >
+            <Text
+              accessibilityRole="header"
+              className="text-xl font-semibold"
+              style={{ color: palette.text }}
+            >
+              Add a weekly class
+            </Text>
+            {!activeStudents.length ? (
+              <Text style={{ color: palette.secondary }}>
+                Add an active student before creating a schedule.
+              </Text>
+            ) : (
+              <>
+                <View className="flex-row flex-wrap gap-2" accessibilityLabel="Choose a student">
+                  {activeStudents.map((student) => (
+                    <Pressable
+                      key={student.id}
+                      className="min-h-11 justify-center rounded-lg border px-3"
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: studentId === student.id }}
+                      onPress={() => setStudentId(student.id)}
+                      style={{
+                        borderColor: studentId === student.id ? palette.accent : palette.border,
+                      }}
+                    >
+                      <Text
+                        style={{ color: studentId === student.id ? palette.accent : palette.text }}
+                      >
+                        {student.fullName}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <View className="flex-row flex-wrap gap-2">
+                  {weekdays.map((day, index) => (
+                    <Pressable
+                      key={day}
+                      className="min-h-11 justify-center rounded-lg border px-3"
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: days.includes(index) }}
+                      onPress={() =>
+                        setDays((previous) =>
+                          previous.includes(index)
+                            ? previous.filter((item) => item !== index)
+                            : [...previous, index],
+                        )
+                      }
+                      style={{
+                        borderColor: days.includes(index) ? palette.accent : palette.border,
+                      }}
+                    >
+                      <Text style={{ color: days.includes(index) ? palette.accent : palette.text }}>
+                        {day}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                {fields.map(([key, label, placeholder]) => (
+                  <View className="gap-1" key={key}>
+                    <Text style={{ color: palette.text }}>{label}</Text>
+                    <TextInput
+                      accessibilityLabel={label}
+                      value={draft[key]}
+                      onChangeText={(value) =>
+                        setDraft((previous) => ({ ...previous, [key]: value }))
+                      }
+                      placeholder={placeholder}
+                      placeholderTextColor={palette.secondary}
+                      className="min-h-11 rounded-lg border px-3"
+                      style={{ color: palette.text, borderColor: palette.border }}
+                    />
+                  </View>
+                ))}
+                {!!problem && (
+                  <Text accessibilityRole="alert" style={{ color: palette.danger }}>
+                    {problem}
+                  </Text>
+                )}
+                {!!message && (
+                  <Text accessibilityLiveRegion="polite" style={{ color: palette.accent }}>
+                    {message}
+                  </Text>
+                )}
+                <MainButton
+                  label={saving ? 'Saving…' : 'Save weekly class'}
+                  disabled={saving || !!storageIssue}
+                  onPress={() => void save()}
+                />
+              </>
+            )}
+          </View>
+        </>
+      )}
+    </WorkspacePage>
+  );
+}

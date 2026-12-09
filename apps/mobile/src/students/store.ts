@@ -2,6 +2,7 @@ import { Database, Model, Q, appSchema, tableSchema } from '@nozbe/watermelondb'
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
 import { synchronize } from '@nozbe/watermelondb/sync';
 import type { SyncTransport } from '../sync/transport';
+import { createScheduleStore } from '../scheduling/store';
 import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
 import {
   guardianCreate,
@@ -9,6 +10,7 @@ import {
   studentStatuses,
   type GuardianCreate,
   type StudentCreate,
+  type WeeklySchedule,
 } from '@tutorflow/validation';
 
 type Status = (typeof studentStatuses)[number];
@@ -196,11 +198,16 @@ function createStudentStore(name: string) {
   const guardians = db.get<GuardianRecord>('guardians');
   const links = db.get<GuardianLink>('student_guardians');
 
+  let scheduleStore: ReturnType<typeof createScheduleStore> | undefined;
+  function schedules() {
+    return (scheduleStore ??= createScheduleStore(name, fail));
+  }
+
   async function requireEditable(studentId: string) {
     ensureWritable();
     const student = await records.find(studentId);
     if (student.toStudent().status === 'archived')
-      throw new Error('Restore this student before editing guardians.');
+      throw new Error('Restore this student before making changes.');
   }
 
   async function linkedGuardian(studentId: string, linkId: string) {
@@ -229,6 +236,16 @@ function createStudentStore(name: string) {
       return () => {
         listeners.delete(listener);
       };
+    },
+    async listSchedules(studentId?: string) {
+      return schedules().list(studentId);
+    },
+    async createSchedule(values: WeeklySchedule, timezone: string) {
+      // Serializes schedule creation against archiving the same student.
+      return db.write(async () => {
+        await requireEditable(values.studentId);
+        return schedules().create(values, timezone);
+      });
     },
     async list() {
       const found = await records.query(Q.sortBy('full_name', Q.asc)).fetch();
