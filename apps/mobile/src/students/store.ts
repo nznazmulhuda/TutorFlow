@@ -249,6 +249,9 @@ function createStudentStore(name: string) {
         listeners.delete(listener);
       };
     },
+    async dashboardBalances(today: string) {
+      return billing().dashboardBalances(today);
+    },
     async listExpenses() {
       return billing().listExpenses();
     },

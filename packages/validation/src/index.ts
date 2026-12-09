@@ -58,3 +58,4 @@ export * from './billing.ts';
 export * from './payment-ledger.ts';
 export * from './billing-export.ts';
 export * from './expenses.ts';
+export * from './dashboard.ts';

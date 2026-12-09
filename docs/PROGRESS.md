@@ -62,3 +62,7 @@
 - Payments can now apply previously recorded advances to an invoice of the same student. The ledger links each allocation to its original payment and rejects amounts above the source balance or invoice balance. Reversing the original payment unwinds its allocations without removing history. Statement CSV includes these entries. Full browser QA still remains; the phase is not yet marked accepted.
 
 - Billing now supports student-specific dated pause records with reasons. A fully paused monthly cycle is skipped; a partial pause keeps the existing fee unless the tutor records an adjustment. Classes on paused dates are excluded from class billing. A pause cannot overlap an already issued invoice; immutable invoice history is preserved. The new browser database migration adds only a pause table.
+
+## Milestone 5: Local dashboard started
+
+- Home now shows a read-only summary of active students, today's local class agenda, and outstanding/overdue balances of already issued invoices. The agenda substitutes rescheduled times, preserves saved results, and excludes cancellations from the class total. It does not issue invoices or write finance data. Synthetic tests cover timezone boundaries, cancellations, replacement identity, and exact balances. Syllabus, homework, examinations, marks, and broader reporting remain to be built.

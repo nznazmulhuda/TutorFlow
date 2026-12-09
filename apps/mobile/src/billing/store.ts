@@ -15,6 +15,7 @@ import {
   ledgerCommand,
   ledgerStatement,
   nextLedgerEvent,
+  summarizeInvoiceBalances,
   type LedgerCommand,
   type LedgerEvent,
   type BillingPlan,
@@ -176,6 +177,34 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
   }
   return {
     listPlans: studentPlans,
+    async dashboardBalances(today: string) {
+      return db.read(async () => {
+        const [issued, entries] = await Promise.all([
+          invoices.query().fetch(),
+          ledger.query().fetch(),
+        ]);
+        const byStudent = new Map<string, IssuedInvoice[]>();
+        const byLedgerStudent = new Map<string, LedgerEvent[]>();
+        for (const record of issued) {
+          const row = record.read();
+          const group = byStudent.get(row.studentId) ?? [];
+          group.push(row);
+          byStudent.set(row.studentId, group);
+        }
+        for (const record of entries) {
+          const row = record.read();
+          const group = byLedgerStudent.get(row.studentId) ?? [];
+          group.push(row);
+          byLedgerStudent.set(row.studentId, group);
+        }
+        return summarizeInvoiceBalances(
+          [...byStudent].flatMap(
+            ([id, rows]) =>
+              ledgerStatement(id, rows, byLedgerStudent.get(id) ?? [], today).invoices,
+          ),
+        );
+      });
+    },
     listPauses,
     async addPause(input: BillingPause) {
       return db.write(async () => {
