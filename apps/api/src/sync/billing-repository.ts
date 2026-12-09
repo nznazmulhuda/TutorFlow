@@ -68,6 +68,47 @@ function sortKey(row: Entry) {
   return row.value.startsOn;
 }
 
+function orderedBatch(rows: readonly Entry[]) {
+  const sorted = [...rows].sort(
+    (a, b) =>
+      billingSyncCollections.indexOf(a.collection) - billingSyncCollections.indexOf(b.collection) ||
+      sortKey(a).localeCompare(sortKey(b)),
+  );
+  const payments = new Map<string, Entry>();
+  const allocations = new Map<string, Entry[]>();
+  const sourceKey = (student: string, id: string) => student + ':' + id;
+  for (const record of sorted) {
+    if (record.collection !== 'local_payment_ledger') continue;
+    const event = record.value;
+    if (event.kind === 'payment') payments.set(sourceKey(event.studentId, event.id), record);
+    if (event.kind === 'advance-allocation') {
+      const key = sourceKey(event.studentId, event.paymentId);
+      const group = allocations.get(key) ?? [];
+      group.push(record);
+      allocations.set(key, group);
+    }
+  }
+  const visited = new Set<Entry>();
+  const ordered: Entry[] = [];
+  function visit(record: Entry) {
+    if (visited.has(record)) return;
+    visited.add(record);
+    if (record.collection === 'local_payment_ledger') {
+      const event = record.value;
+      if (event.kind === 'advance-allocation' || event.kind === 'reversal') {
+        const key = sourceKey(event.studentId, event.paymentId);
+        const payment = payments.get(key);
+        if (payment) visit(payment);
+        if (event.kind === 'reversal')
+          for (const allocation of allocations.get(key) ?? []) visit(allocation);
+      }
+    }
+    ordered.push(record);
+  }
+  for (const record of sorted) visit(record);
+  return ordered;
+}
+
 export function createBillingSyncRepository(connection: SyncConnection, now = Date.now) {
   return {
     pull(tutor: string, after: number) {
@@ -141,11 +182,7 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
         }
         const sessions = new Map<string, Array<{ id: string; on: string }>>();
         // Process plan, pause, invoice and ledger dependencies before the independent expense stream.
-        for (const entry of [...batch.rows].sort(
-          (a, b) =>
-            billingSyncCollections.indexOf(a.collection) -
-              billingSyncCollections.indexOf(b.collection) || sortKey(a).localeCompare(sortKey(b)),
-        )) {
+        for (const entry of orderedBatch(batch.rows)) {
           const { wire, collection } = entry;
           const prior = byId.get(wireId(entry));
           if (prior) {

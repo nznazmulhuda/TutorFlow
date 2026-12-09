@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { openStudentStore } from '../students/store';
 import { useWorkspace } from '../workspace/access';
+import { createBillingTransport } from './billing-transport';
 import { createSchedulingTransport } from './scheduling-transport';
 import { createAcademicTransport } from './academic-transport';
 import { observeConnectivity } from './connectivity';
@@ -11,6 +12,8 @@ const academicEnabled =
   baseEnabled && process.env.EXPO_PUBLIC_TUTORFLOW_ACADEMIC_SYNC_ENABLED === '1';
 const schedulingEnabled =
   baseEnabled && process.env.EXPO_PUBLIC_TUTORFLOW_SCHEDULING_SYNC_ENABLED === '1';
+const billingEnabled =
+  schedulingEnabled && process.env.EXPO_PUBLIC_TUTORFLOW_BILLING_SYNC_ENABLED === '1';
 const origin = process.env.EXPO_PUBLIC_TUTORFLOW_API_ORIGIN;
 
 export function AcademicSyncSession() {
@@ -21,7 +24,11 @@ export function SchedulingSyncSession() {
   return schedulingEnabled ? <WorkspaceDomainSync domain="scheduling" /> : null;
 }
 
-function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' }) {
+export function BillingSyncSession() {
+  return billingEnabled ? <WorkspaceDomainSync domain="billing" /> : null;
+}
+
+function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' | 'billing' }) {
   const { tutorId, getIdToken } = useWorkspace();
   useEffect(() => {
     const controller = new AbortController();
@@ -53,10 +60,16 @@ function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' })
       running = true;
       try {
         const store = await storeReady;
-        if (domain === 'scheduling') {
+        if (domain === 'scheduling' || domain === 'billing') {
           const scheduling = createSchedulingTransport(origin, getIdToken, controller.signal);
           if (!scheduling) throw new Error('Scheduling sync API is not configured.');
-          await store.synchronizeScheduling(parent, scheduling);
+          if (domain === 'billing') {
+            const billing = createBillingTransport(origin, getIdToken, controller.signal);
+            if (!billing) throw new Error('Billing sync API is not configured.');
+            await store.synchronizeBilling(parent, scheduling, billing);
+          } else {
+            await store.synchronizeScheduling(parent, scheduling);
+          }
         } else {
           await store.synchronizeAcademic(parent, (collection) => {
             const transport = createAcademicTransport(
@@ -91,7 +104,9 @@ function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' })
         unlisten =
           domain === 'scheduling'
             ? store.onSchedulingChange(changed)
-            : store.onAcademicChange(changed);
+            : domain === 'billing'
+              ? store.onBillingChange(changed)
+              : store.onAcademicChange(changed);
       })
       .catch(() => {});
     const unsubscribe = observeConnectivity((online, visible) => {

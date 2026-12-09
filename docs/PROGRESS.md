@@ -147,3 +147,9 @@
 - Expenses do not need a student; corrections append a reversal and replacement atomically in the billing checkpoint.
 - Covered interrupted or incomplete correction, duplicate reversal, tenant isolation, retry and future date rejection.
 - Authenticated HTTP, Android replay and live verification remain open.
+
+### Billing transport and reconnect (local dev)
+
+- Opt-in API and Android replay now cover plans, pauses, invoices, ledger and expenses in one checkpoint.
+- Synthetic reconnect passes even after losing the response, including same-day dependent ledger rows and an expense correction.
+- Large queue/conflict recovery and native-device/live Neon verification remain open. APK remains paused.

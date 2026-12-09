@@ -169,5 +169,15 @@ the original expense, and commit as a pair. No other tutor can reverse that
 expense, and two devices cannot reverse the same expense twice. Exact retry
 does not create a new revision; changed history and future events are rejected.
 
-The full billing repository is still not exposed over HTTP and these
-migrations have only been tested in isolated PostgreSQL.
+The v4 billing transport uses `/api/v1/sync/billing/{pull,push}` and
+requires base, scheduling and billing flags on both sides. All rollout flags
+default to off. Android replays students then scheduling before billing, so
+class invoices can be derived from the same finalized attendance. A ledger
+payment and its dependent allocations are replayed before a reversal even if
+the adapter returns them out of order; other independent commands retain the
+order supplied by the adapter. Large queues and complex concurrent ledger
+conflicts need further testing and recovery tooling before default enablement.
+
+Isolated Fastify, PostgreSQL and two Watermelon clients passed all five
+billing streams, a lost-response retry and account isolation. Native SQLite
+restart and live Neon have not been validated.

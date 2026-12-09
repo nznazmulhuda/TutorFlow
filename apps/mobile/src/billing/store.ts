@@ -1,5 +1,7 @@
 import { appSchema, Database, Model, Q, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
+import { synchronize } from '@nozbe/watermelondb/sync';
+import type { SyncTransport } from '../sync/transport';
 import { workspaceAdapter } from '../db/workspace-adapter';
 import {
   billingPlan,
@@ -113,8 +115,7 @@ const migrations = schemaMigrations({
   ],
 });
 
-// Local-only account data uses the same tutor lease as Students and Schedule.
-// It deliberately does not expand the existing network sync allowlist.
+// Billing has one opt-in sync checkpoint and shares the tutor workspace lease.
 export function createBillingStore(name: string, reportIssue: (message: string) => void) {
   let issue: string | undefined;
   const fail = (message: string) => {
@@ -201,7 +202,16 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
       );
     });
   }
+  let pending: Promise<void> | undefined;
   return {
+    synchronize(transport: SyncTransport) {
+      if (issue) throw new Error(issue);
+      if (pending) return pending;
+      pending = synchronize({ database: db, ...transport }).finally(() => {
+        pending = undefined;
+      });
+      return pending;
+    },
     listPlans: studentPlans,
     issuedBalances,
     onReminderInputsChanged(listener: () => void) {
@@ -341,7 +351,10 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
               }),
             ),
           );
-        return [...existing, ...pending].sort((a, b) => b.closesOn.localeCompare(a.closesOn));
+        return {
+          created: pending.length,
+          invoices: [...existing, ...pending].sort((a, b) => b.closesOn.localeCompare(a.closesOn)),
+        };
       });
     },
   };

@@ -151,3 +151,54 @@ export function parseBillingSyncPush(value: unknown) {
   }
   return { lastPulledAt: parsed.data.lastPulledAt, rows, expenses };
 }
+
+export const billingPullQuery = z.strictObject({
+  schemaVersion: z.literal('4'),
+  lastPulledAt: z
+    .string()
+    .max(16)
+    .regex(/^[0-9]+$/)
+    .transform(Number)
+    .pipe(syncCursor)
+    .optional(),
+});
+
+function pullChanges<T extends z.ZodType>(schema: T) {
+  return z.strictObject({ created: z.array(schema), updated: z.tuple([]), deleted: z.tuple([]) });
+}
+const pull = z.strictObject({
+  timestamp: syncCursor.min(1),
+  changes: z.strictObject({
+    local_billing_plans: pullChanges(raw),
+    local_billing_pauses: pullChanges(raw),
+    local_billing_invoices: pullChanges(raw),
+    local_payment_ledger: pullChanges(raw),
+    local_tutor_expenses: pullChanges(rawExpense),
+  }),
+});
+export function parseBillingPullResult(value: unknown) {
+  const parsed = pull.safeParse(value);
+  if (!parsed.success) return null;
+  const { timestamp, changes } = parsed.data;
+  for (const table of billingSyncCollections) {
+    const ids = new Set<string>();
+    const normalized: BillingWire[] = [];
+    for (const row of changes[table].created) {
+      const decoded = parseBillingSyncRow(table, row);
+      if (!decoded || ids.has(row.id)) return null;
+      ids.add(row.id);
+      normalized.push(decoded.wire);
+    }
+    changes[table].created = normalized;
+  }
+  const expenseIds = new Set<string>();
+  const expenses: ExpenseWire[] = [];
+  for (const row of changes.local_tutor_expenses.created) {
+    const decoded = parseExpenseSyncRow(row);
+    if (!decoded || expenseIds.has(row.id)) return null;
+    expenseIds.add(row.id);
+    expenses.push(decoded.wire);
+  }
+  changes.local_tutor_expenses.created = expenses;
+  return { timestamp, changes };
+}

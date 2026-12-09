@@ -9,6 +9,8 @@ import { registerSchedulingSync, type SchedulingRepository } from './routes/sche
 import { registerSync } from './routes/sync.ts';
 import { registerTutorProfile } from './routes/tutor-profile.ts';
 
+import { registerBillingSync, type BillingRepository } from './routes/billing-sync.ts';
+
 export type VerifyIdToken = (token: string) => Promise<{ uid: string; emailVerified?: boolean }>;
 
 const rejectedVerificationCodes = new Set([
@@ -32,6 +34,7 @@ export function createServer({
   sync,
   academicSync,
   schedulingSync,
+  billingSync,
 }: {
   verifyIdToken?: VerifyIdToken;
   profiles?: TutorProfileRepository;
@@ -39,6 +42,7 @@ export function createServer({
   sync?: SyncRepository;
   academicSync?: AcademicSyncRepository;
   schedulingSync?: SchedulingRepository;
+  billingSync?: BillingRepository;
 } = {}) {
   const server = Fastify({ logger: false, bodyLimit: 64 * 1024 });
 
@@ -81,6 +85,7 @@ export function createServer({
   registerSync(server, authenticate, sync, origin);
   registerAcademicSync(server, authenticate, academicSync, origin);
   registerSchedulingSync(server, authenticate, schedulingSync, origin);
+  registerBillingSync(server, authenticate, billingSync, origin);
 
   return server;
 }

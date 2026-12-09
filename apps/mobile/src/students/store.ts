@@ -270,6 +270,11 @@ function createStudentStore(name: string) {
     for (const callback of scheduleChanges) callback();
   }
 
+  const billingChanges = new Set<() => void>();
+  function notifyBillingChange() {
+    for (const callback of billingChanges) callback();
+  }
+
   return {
     synchronize(transport: SyncTransport) {
       ensureWritable();
@@ -292,6 +297,22 @@ function createStudentStore(name: string) {
     async synchronizeScheduling(parent: SyncTransport, child: SyncTransport) {
       await this.synchronize(parent);
       await schedules().synchronize(child);
+    },
+    onBillingChange(callback: () => void) {
+      billingChanges.add(callback);
+      scheduleChanges.add(callback);
+      return () => {
+        billingChanges.delete(callback);
+        scheduleChanges.delete(callback);
+      };
+    },
+    async synchronizeBilling(
+      parent: SyncTransport,
+      scheduling: SyncTransport,
+      child: SyncTransport,
+    ) {
+      await this.synchronizeScheduling(parent, scheduling);
+      await billing().synchronize(child);
     },
     onAcademicChange(callback: () => void) {
       academicChanges.add(callback);
@@ -440,32 +461,40 @@ function createStudentStore(name: string) {
     },
     async correctExpense(input: ExpenseCorrection, today: string) {
       ensureWritable();
-      return billing().correctExpense(input, today);
+      const saved = await billing().correctExpense(input, today);
+      if (saved) notifyBillingChange();
+      return saved;
     },
     async appendExpense(input: ExpenseInput, today: string) {
       ensureWritable();
-      return billing().appendExpense(input, today);
+      const saved = await billing().appendExpense(input, today);
+      if (saved) notifyBillingChange();
+      return saved;
     },
     async readBillingStatement(studentId: string, today: string) {
       await records.find(studentId);
       return billing().readStatement(studentId, today);
     },
     async appendPayment(input: LedgerCommand) {
-      return db.write(async () => {
+      const result = await db.write(async () => {
         ensureWritable();
         // Historic payments can be recorded/reversed after the student is archived.
         await records.find(input.studentId);
         return billing().appendPayment(input);
       });
+      if (result) notifyBillingChange();
+      return result;
     },
     async listBillingPauses(studentId: string) {
       return billing().listPauses(studentId);
     },
     async addBillingPause(input: BillingPause) {
-      return db.write(async () => {
+      const result = await db.write(async () => {
         await requireEditable(input.studentId);
         return billing().addPause(input);
       });
+      if (result) notifyBillingChange();
+      return result;
     },
     async listBillingPlans(studentId: string) {
       return billing().listPlans(studentId);
@@ -474,13 +503,15 @@ function createStudentStore(name: string) {
       return billing().listInvoices(studentId);
     },
     async addBillingPlan(studentId: string, values: BillingPlan) {
-      return db.write(async () => {
+      const result = await db.write(async () => {
         await requireEditable(studentId);
         return billing().addPlan(studentId, values);
       });
+      if (result) notifyBillingChange();
+      return result;
     },
     async catchUpInvoices(studentId: string, today: string) {
-      return db.write(async () => {
+      const result = await db.write(async () => {
         await requireEditable(studentId);
         const classes = await schedules().listStudentAttendance(studentId);
         const eligible = classes
@@ -492,6 +523,8 @@ function createStudentStore(name: string) {
           }));
         return billing().catchUp(studentId, eligible, today);
       });
+      if (result.created) notifyBillingChange();
+      return result.invoices;
     },
     async listAttendance(from: number, through: number) {
       return schedules().listAttendance(from, through);
