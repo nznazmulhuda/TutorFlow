@@ -26,6 +26,7 @@ export const classSnapshot = z.strictObject({
   title: z.string().min(1).max(120),
   timezone: z.string().min(1).max(100),
   localDate: enrollmentDate,
+  originalLocalDate: enrollmentDate.optional(),
   startsAt: z.number().int(),
   endsAt: z.number().int(),
   recordedAt: z.number().int(),

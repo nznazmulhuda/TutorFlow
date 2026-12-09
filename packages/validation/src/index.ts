@@ -47,8 +47,10 @@ export {
   addCalendarDays,
   createWallClock,
   occurrencesConflict,
+  replacementInput,
+  replacementOccurrence,
   weeklyOccurrences,
   weeklyScheduleInput,
 } from './scheduling.ts';
-export type { ClassOccurrence, WeeklySchedule } from './scheduling.ts';
+export type { ClassOccurrence, ReplacementInput, WeeklySchedule } from './scheduling.ts';
 export * from './attendance.ts';

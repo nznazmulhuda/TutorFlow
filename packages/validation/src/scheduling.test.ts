@@ -3,6 +3,7 @@ import {
   addCalendarDays,
   createWallClock,
   occurrencesConflict,
+  replacementOccurrence,
   weeklyOccurrences,
   weeklyScheduleInput,
 } from './scheduling.ts';
@@ -39,4 +40,35 @@ test('preserves adjacent slots and flags travel buffer overlap', () => {
   expect(occurrencesConflict(first, { ...first, startsAt: 120, endsAt: 200, busyUntil: 200 })).toBe(
     false,
   );
+});
+
+test('one-off replacements follow the schedule timezone and carry travel past midnight', () => {
+  const rule = weeklyScheduleInput.parse({
+    studentId: 'student1',
+    title: 'Math',
+    weekdays: [3],
+    startTime: '08:00',
+    durationMinutes: 60,
+    travelBufferMinutes: 30,
+    startsOn: '2026-12-01',
+  });
+  const moved = replacementOccurrence(
+    { localDate: '2026-12-11', startTime: '23:00' },
+    rule,
+    'Asia/Dhaka',
+  );
+  const nextDay = replacementOccurrence(
+    { localDate: '2026-12-12', startTime: '00:15' },
+    rule,
+    'Asia/Dhaka',
+  );
+  expect(moved && new Date(moved.startsAt).toISOString()).toBe('2026-12-11T17:00:00.000Z');
+  expect(moved && nextDay && occurrencesConflict(moved, nextDay)).toBe(true);
+  expect(
+    replacementOccurrence(
+      { localDate: '2026-11-01', startTime: '01:30' },
+      rule,
+      'America/New_York',
+    ),
+  ).toBeNull();
 });

@@ -134,3 +134,27 @@ export function weeklyOccurrences(
 export function occurrencesConflict(a: ClassOccurrence, b: ClassOccurrence) {
   return a.startsAt < b.busyUntil && b.startsAt < a.busyUntil;
 }
+
+export const replacementInput = z.strictObject({
+  localDate: enrollmentDate,
+  startTime: localClock,
+});
+
+export type ReplacementInput = z.input<typeof replacementInput>;
+
+export function replacementOccurrence(
+  value: ReplacementInput,
+  schedule: WeeklySchedule,
+  timezone: string,
+): ClassOccurrence | null {
+  const input = replacementInput.parse(value);
+  const startsAt = createWallClock(timezone).resolve(input.localDate, input.startTime);
+  if (startsAt === null) return null;
+  const endsAt = startsAt + schedule.durationMinutes * minuteMs;
+  return {
+    localDate: input.localDate,
+    startsAt,
+    endsAt,
+    busyUntil: endsAt + schedule.travelBufferMinutes * minuteMs,
+  };
+}

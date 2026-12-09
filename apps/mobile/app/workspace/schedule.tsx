@@ -7,11 +7,13 @@ import {
   occurrencesConflict,
   weeklyOccurrences,
   weeklyScheduleInput,
+  type ClassOccurrence,
   type ClassSnapshot,
 } from '@tutorflow/validation';
 import { MainButton } from '../../src/auth/auth-controls';
 import { AttendancePanel, outcomeLabels } from '../../src/scheduling/attendance-panel';
-import type { LocalSchedule } from '../../src/scheduling/store';
+import { MovePanel } from '../../src/scheduling/move-panel';
+import type { LocalReplacement, LocalSchedule } from '../../src/scheduling/store';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
@@ -49,6 +51,8 @@ export default function ScheduleScreen() {
   const [students, setStudents] = useState<LocalStudent[]>([]);
   const [history, setHistory] = useState<ClassSnapshot[]>([]);
   const [attendanceKey, setAttendanceKey] = useState('');
+  const [moveKey, setMoveKey] = useState('');
+  const [replacements, setReplacements] = useState<LocalReplacement[]>([]);
   const [schedules, setSchedules] = useState<LocalSchedule[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -67,15 +71,17 @@ export default function ScheduleScreen() {
           release = store.onStorageIssue((issue) => {
             if (active) setStorageIssue(issue);
           });
-          const [people, rules, savedAttendance] = await Promise.all([
+          const [people, rules, savedAttendance, savedMoves] = await Promise.all([
             store.list(),
             store.listSchedules(),
             store.listAttendance(Date.now() - 32 * 86_400_000, Date.now() + 8 * 86_400_000),
+            store.listReplacements(),
           ]);
           if (active) {
             setStudents(people);
             setSchedules(rules);
             setHistory(savedAttendance);
+            setReplacements(savedMoves);
           }
         })
         .catch((error: unknown) => {
@@ -94,16 +100,51 @@ export default function ScheduleScreen() {
 
   const activeStudents = students.filter((student) => student.status !== 'archived');
   const names = new Map(students.map((student) => [student.id, student.fullName]));
-  const byOccurrence = new Map(history.map((row) => [row.scheduleId + ':' + row.localDate, row]));
+  const byOccurrence = new Map(
+    history.map((row) => [row.scheduleId + ':' + (row.originalLocalDate ?? row.localDate), row]),
+  );
+  const moved = new Map(
+    replacements.map((item) => [item.scheduleId + ':' + item.original.localDate, item]),
+  );
   const from = addCalendarDays(today, -6);
   const through = addCalendarDays(today, 6);
+  type AgendaRow = ClassOccurrence & {
+    rule: LocalSchedule;
+    originalDate: string;
+    startTime: string;
+    move?: LocalReplacement;
+    replacedOriginal?: boolean;
+  };
   const next = schedules
-    .flatMap((rule) =>
-      weeklyOccurrences(rule, from, through, rule.timezone).occurrences.map((occurrence) => ({
-        ...occurrence,
-        rule,
-      })),
-    )
+    .flatMap((rule): AgendaRow[] => {
+      const ordinary = weeklyOccurrences(rule, from, through, rule.timezone).occurrences.map(
+        (item) => ({
+          ...item,
+          rule,
+          originalDate: item.localDate,
+          startTime: rule.startTime,
+          move: moved.get(rule.id + ':' + item.localDate),
+          replacedOriginal: moved.has(rule.id + ':' + item.localDate),
+        }),
+      );
+      return [
+        ...ordinary,
+        ...replacements
+          .filter(
+            (item) =>
+              item.scheduleId === rule.id &&
+              item.replacement.localDate >= from &&
+              item.replacement.localDate <= through,
+          )
+          .map((item) => ({
+            ...item.replacement,
+            rule,
+            originalDate: item.original.localDate,
+            startTime: item.startTime,
+            move: item,
+          })),
+      ];
+    })
     .sort((a, b) => a.startsAt - b.startsAt);
 
   async function save() {
@@ -151,9 +192,14 @@ export default function ScheduleScreen() {
         addCalendarDays(from, -2),
         addCalendarDays(until, 2),
         rule.timezone,
-      ).occurrences.some((existing) =>
-        proposed.occurrences.some((occurrence) => occurrencesConflict(existing, occurrence)),
-      ),
+      ).occurrences.some((existing) => {
+        const id = rule.id + ':' + existing.localDate;
+        return (
+          !moved.has(id) &&
+          byOccurrence.get(id)?.outcome.status !== 'cancelled' &&
+          proposed.occurrences.some((occurrence) => occurrencesConflict(existing, occurrence))
+        );
+      }),
     );
     if (conflict) {
       setProblem(`Overlaps with ${conflict.title}, including travel time.`);
@@ -201,53 +247,103 @@ export default function ScheduleScreen() {
             {!next.length && (
               <Text style={{ color: palette.secondary }}>No classes scheduled in this period.</Text>
             )}
-            {next.map(({ startsAt, localDate, rule }) => {
-              const key = rule.id + ':' + localDate;
-              const outcome = byOccurrence.get(key)?.outcome;
-              return (
-                <View
-                  key={key}
-                  className="gap-1 border-t py-2"
-                  style={{ borderColor: palette.border }}
-                >
-                  <Text className="font-semibold" style={{ color: palette.text }}>
-                    {rule.title} · {names.get(rule.studentId) ?? 'Student'}
-                  </Text>
-                  <Text style={{ color: palette.secondary }}>
-                    {localDate} · {rule.startTime} · {rule.durationMinutes} min · {rule.timezone}
-                  </Text>
-                  {outcome ? (
-                    <Text style={{ color: palette.accent }}>{outcomeLabels[outcome.status]}</Text>
-                  ) : attendanceKey === key ? (
-                    <AttendancePanel
-                      key={key}
-                      startsAt={startsAt}
-                      plannedMinutes={rule.durationMinutes}
-                      onClose={() => setAttendanceKey('')}
-                      onSave={async (values) => {
-                        const store = await openStudentStore(tutorId);
-                        const saved = await store.recordAttendance(rule.id, localDate, values);
-                        setHistory((previous) =>
-                          [saved, ...previous].sort((a, b) => b.startsAt - a.startsAt),
-                        );
-                      }}
-                    />
-                  ) : (
-                    <Pressable
-                      accessibilityRole="button"
-                      className="min-h-11 justify-center"
-                      accessibilityLabel={
-                        'Record class result for ' + rule.title + ' on ' + localDate
-                      }
-                      disabled={!!storageIssue}
-                      onPress={() => setAttendanceKey(key)}
-                    >
-                      <Text style={{ color: palette.accent }}>Record class result</Text>
-                    </Pressable>
-                  )}
-                </View>
-              );
-            })}
+            {next.map(
+              ({ startsAt, localDate, originalDate, startTime, rule, move, replacedOriginal }) => {
+                const key = rule.id + ':' + originalDate;
+                const outcome = byOccurrence.get(key)?.outcome;
+                return (
+                  <View
+                    key={key + (replacedOriginal ? ':original' : ':active')}
+                    className="gap-1 border-t py-2"
+                    style={{ borderColor: palette.border }}
+                  >
+                    <Text className="font-semibold" style={{ color: palette.text }}>
+                      {rule.title} · {names.get(rule.studentId) ?? 'Student'}
+                    </Text>
+                    <Text style={{ color: palette.secondary }}>
+                      {localDate} · {startTime} · {rule.durationMinutes} min · {rule.timezone}
+                    </Text>
+                    {move && !replacedOriginal && (
+                      <Text style={{ color: palette.secondary }}>
+                        {move.kind === 'makeup' ? 'Makeup' : 'Rescheduled'} · originally{' '}
+                        {originalDate}
+                      </Text>
+                    )}
+                    {replacedOriginal && move ? (
+                      <Text style={{ color: palette.secondary }}>
+                        Moved to {move.replacement.localDate} at {move.startTime}
+                      </Text>
+                    ) : outcome ? (
+                      <Text style={{ color: palette.accent }}>{outcomeLabels[outcome.status]}</Text>
+                    ) : attendanceKey === key ? (
+                      <AttendancePanel
+                        key={key}
+                        startsAt={startsAt}
+                        plannedMinutes={rule.durationMinutes}
+                        onClose={() => setAttendanceKey('')}
+                        onSave={async (values) => {
+                          const store = await openStudentStore(tutorId);
+                          const saved = await store.recordAttendance(
+                            rule.id,
+                            originalDate,
+                            values,
+                            startsAt,
+                          );
+                          setHistory((previous) =>
+                            [saved, ...previous].sort((a, b) => b.startsAt - a.startsAt),
+                          );
+                        }}
+                      />
+                    ) : moveKey === key ? (
+                      <MovePanel
+                        key={key}
+                        defaultDate={localDate < today ? today : localDate}
+                        timezone={rule.timezone}
+                        onClose={() => setMoveKey('')}
+                        onSave={async (values) => {
+                          const store = await openStudentStore(tutorId);
+                          const saved = await store.moveSchedule(rule.id, originalDate, values);
+                          setReplacements((previous) => [...previous, saved]);
+                        }}
+                      />
+                    ) : (
+                      <View className="flex-row flex-wrap gap-3">
+                        <Pressable
+                          accessibilityRole="button"
+                          className="min-h-11 justify-center"
+                          accessibilityLabel={
+                            'Record class result for ' + rule.title + ' on ' + localDate
+                          }
+                          disabled={!!storageIssue}
+                          onPress={() => {
+                            setMoveKey('');
+                            setAttendanceKey(key);
+                          }}
+                        >
+                          <Text style={{ color: palette.accent }}>Record class result</Text>
+                        </Pressable>
+                        {!move && (
+                          <Pressable
+                            accessibilityRole="button"
+                            className="min-h-11 justify-center"
+                            accessibilityLabel={'Move ' + rule.title + ' on ' + localDate}
+                            disabled={!!storageIssue}
+                            onPress={() => {
+                              setAttendanceKey('');
+                              setMoveKey(key);
+                            }}
+                          >
+                            <Text style={{ color: palette.accent }}>
+                              {startsAt <= Date.now() ? 'Schedule makeup' : 'Reschedule'}
+                            </Text>
+                          </Pressable>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                );
+              },
+            )}
           </View>
 
           <View
@@ -266,7 +362,7 @@ export default function ScheduleScreen() {
             )}
             {history.map((row) => (
               <View
-                key={row.scheduleId + ':' + row.localDate}
+                key={row.scheduleId + ':' + (row.originalLocalDate ?? row.localDate)}
                 className="gap-1 border-t py-2"
                 style={{ borderColor: palette.border }}
               >
@@ -276,6 +372,11 @@ export default function ScheduleScreen() {
                 <Text style={{ color: palette.secondary }}>
                   {row.localDate} · {outcomeLabels[row.outcome.status]}
                 </Text>
+                {row.originalLocalDate && (
+                  <Text style={{ color: palette.secondary }}>
+                    Originally scheduled for {row.originalLocalDate}
+                  </Text>
+                )}
                 {row.outcome.status === 'completed' && (
                   <>
                     <Text style={{ color: palette.secondary }}>

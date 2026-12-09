@@ -10,6 +10,7 @@ import {
   studentStatuses,
   type AttendanceInput,
   type GuardianCreate,
+  type ReplacementInput,
   type StudentCreate,
   type WeeklySchedule,
 } from '@tutorflow/validation';
@@ -241,14 +242,35 @@ function createStudentStore(name: string) {
     async listAttendance(from: number, through: number) {
       return schedules().listAttendance(from, through);
     },
-    async recordAttendance(scheduleId: string, date: string, values: AttendanceInput) {
+    async listReplacements() {
+      return schedules().listReplacements();
+    },
+    async moveSchedule(scheduleId: string, date: string, input: ReplacementInput) {
+      return db.write(async () => {
+        ensureWritable();
+        return schedules().move(scheduleId, date, input);
+      });
+    },
+    async recordAttendance(
+      scheduleId: string,
+      date: string,
+      values: AttendanceInput,
+      expectedStartsAt: number,
+    ) {
       return db.write(async () => {
         ensureWritable();
         const rules = await schedules().list();
         const rule = rules.find((item) => item.id === scheduleId);
         if (!rule) throw new Error('This schedule no longer exists.');
         const student = (await records.find(rule.studentId)).toStudent();
-        return schedules().recordAttendance(scheduleId, student.id, student.fullName, date, values);
+        return schedules().recordAttendance(
+          scheduleId,
+          student.id,
+          student.fullName,
+          date,
+          values,
+          expectedStartsAt,
+        );
       });
     },
     async listSchedules(studentId?: string) {
