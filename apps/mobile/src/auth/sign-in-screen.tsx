@@ -2,12 +2,12 @@ import { FirebaseError } from 'firebase/app';
 import type { User } from 'firebase/auth';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { openWebAuth } from './web-session';
+import { openAppAuth } from './session';
 import { fieldClass, MainButton, TextAction } from './auth-controls';
 import { TutorProfileScreen } from './tutor-profile-screen';
 
 type Mode = 'sign-in' | 'register' | 'reset';
-type Session = ReturnType<typeof openWebAuth>;
+type Session = ReturnType<typeof openAppAuth>;
 
 const copy: Record<Mode, { title: string; description: string; action: string }> = {
   'sign-in': {
@@ -65,7 +65,7 @@ export function SignInScreen() {
 
   useEffect(() => {
     try {
-      const session = openWebAuth();
+      const session = openAppAuth();
       setAuth(session);
       if (!session) {
         setLoading(false);

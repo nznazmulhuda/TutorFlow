@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { Link, Redirect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { Button } from '../src/button';
@@ -8,7 +8,11 @@ import { probeLabel } from '../src/probe';
 
 const events = () => db.get<ProbeEvent>('probe_events');
 
-export default function CompatibilityScreen() {
+export default function HomeRoute() {
+  return Platform.OS === 'web' ? <CompatibilityScreen /> : <Redirect href="/workspace" />;
+}
+
+function CompatibilityScreen() {
   const [rows, setRows] = useState<ProbeEvent[]>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);

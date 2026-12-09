@@ -1,9 +1,6 @@
 import { getApps, initializeApp } from 'firebase/app';
 import {
-  browserLocalPersistence,
-  browserSessionPersistence,
   createUserWithEmailAndPassword,
-  getAuth,
   onIdTokenChanged,
   reload,
   sendEmailVerification,
@@ -14,28 +11,26 @@ import {
 } from 'firebase/auth';
 import type { User } from 'firebase/auth';
 import { readPublicFirebaseOptions } from './config';
+import { getPlatformAuth, savedPersistence, temporaryPersistence } from './auth-runtime';
 
 const appName = 'tutorflow-web-auth';
 
-export function openWebAuth() {
+export function openAppAuth() {
   const options = readPublicFirebaseOptions();
   if (!options) return null;
   const app =
     getApps().find((candidate) => candidate.name === appName) ?? initializeApp(options, appName);
-  const auth = getAuth(app);
+  const auth = getPlatformAuth(app);
 
   return {
     projectId: app.options.projectId ?? '',
     subscribe: (listener: (user: User | null) => void) => onIdTokenChanged(auth, listener),
     async signIn(email: string, password: string, rememberOnDevice: boolean) {
-      await setPersistence(
-        auth,
-        rememberOnDevice ? browserLocalPersistence : browserSessionPersistence,
-      );
+      await setPersistence(auth, rememberOnDevice ? savedPersistence() : temporaryPersistence);
       await signInWithEmailAndPassword(auth, email.trim(), password);
     },
     async createAccount(email: string, password: string) {
-      await setPersistence(auth, browserSessionPersistence);
+      await setPersistence(auth, temporaryPersistence);
       await createUserWithEmailAndPassword(auth, email.trim(), password);
       // Account creation and verification delivery are separate operations.
       // A delivery failure must not invite users to create the same account again.

@@ -1,3 +1,4 @@
+import { checkAborted } from '../workspace/abort';
 import { tutorProfileInput } from '@tutorflow/validation';
 import type { TutorProfile } from '@tutorflow/validation';
 
@@ -31,6 +32,8 @@ export class ProfileServiceError extends Error {
   }
 }
 
+export class ProfileNetworkError extends Error {}
+
 function fail(status: number): never {
   if (status === 401)
     throw new ProfileServiceError('Your session expired. Sign out and sign in again.', status);
@@ -52,21 +55,28 @@ export function makeProfileClient(input: string | undefined, getToken: GetToken,
 
   async function send(method: 'GET' | 'PUT', signal?: AbortSignal, profile?: TutorProfile) {
     async function sendOnce(refresh: boolean) {
-      signal?.throwIfAborted();
+      checkAborted(signal);
       const token = await getToken(refresh);
-      signal?.throwIfAborted();
-      return request(url, {
-        method,
-        signal,
-        redirect: 'error',
-        credentials: 'omit',
-        cache: 'no-store',
-        headers: {
-          Authorization: 'Bearer ' + token,
-          ...(profile ? { 'Content-Type': 'application/json' } : {}),
-        },
-        body: profile ? JSON.stringify(profile) : undefined,
-      });
+      checkAborted(signal);
+      try {
+        return await request(url, {
+          method,
+          signal,
+          redirect: 'error',
+          credentials: 'omit',
+          cache: 'no-store',
+          headers: {
+            Authorization: 'Bearer ' + token,
+            ...(profile ? { 'Content-Type': 'application/json' } : {}),
+          },
+          body: profile ? JSON.stringify(profile) : undefined,
+        });
+      } catch (error) {
+        checkAborted(signal);
+        if (error instanceof TypeError)
+          throw new ProfileNetworkError('Could not reach the profile service.');
+        throw error;
+      }
     }
 
     const first = await sendOnce(false);

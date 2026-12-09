@@ -1,9 +1,13 @@
 import type { TutorProfile } from '@tutorflow/validation';
 import type { User } from 'firebase/auth';
 import { createContext, useContext, useEffect, useState } from 'react';
-import { Platform } from 'react-native';
-import { makeProfileClient, ProfileServiceError } from '../auth/profile-client';
-import { openWebAuth } from '../auth/web-session';
+import {
+  makeProfileClient,
+  ProfileNetworkError,
+  ProfileServiceError,
+} from '../auth/profile-client';
+import { openAppAuth } from '../auth/session';
+import { checkAborted } from './abort';
 import { clearSavedProfile, getSavedProfile, saveVerifiedProfile } from './offline-profile';
 
 type Access =
@@ -31,7 +35,6 @@ export function useWorkspace() {
 export function useWorkspaceAccess(retry: number): Access {
   const [access, setAccess] = useState<Access>({ state: 'loading' });
   useEffect(() => {
-    if (Platform.OS !== 'web') return;
     let disposed = false;
     let verification: AbortController | undefined;
     let verifiedAccountId: string | undefined;
@@ -41,7 +44,7 @@ export function useWorkspaceAccess(retry: number): Access {
     }
 
     try {
-      const session = openWebAuth();
+      const session = openAppAuth();
       if (!session) {
         update({ state: 'onboarding' });
         return;
@@ -69,11 +72,19 @@ export function useWorkspaceAccess(retry: number): Access {
         // Token refresh for the same account does not reopen the database.
         verifiedAccountId = user.uid;
         update({ state: 'loading' });
-        const offline = globalThis.navigator?.onLine === false;
+        let offline = globalThis.navigator?.onLine === false;
         void (async () => {
-          const profile = offline
-            ? await getSavedProfile(session.projectId, user.uid)
-            : await client.load(request.signal);
+          let profile: TutorProfile | null;
+          try {
+            profile = offline
+              ? await getSavedProfile(session.projectId, user.uid)
+              : await client.load(request.signal);
+          } catch (error) {
+            if (!(error instanceof ProfileNetworkError)) throw error;
+            checkAborted(request.signal);
+            offline = true;
+            profile = await getSavedProfile(session.projectId, user.uid);
+          }
           if (request.signal.aborted) return;
           if (!profile) {
             if (!offline) void clearSavedProfile(session.projectId, user.uid).catch(() => {});
@@ -89,7 +100,7 @@ export function useWorkspaceAccess(retry: number): Access {
             profile,
             offline,
             getIdToken(refresh) {
-              request.signal.throwIfAborted();
+              checkAborted(request.signal);
               return user.getIdToken(refresh);
             },
             async signOut() {

@@ -1,3 +1,4 @@
+import { checkAborted } from '../workspace/abort';
 import type { SyncPullArgs, SyncPullResult, SyncPushArgs } from '@nozbe/watermelondb/sync';
 import { syncPullOutput, syncPushInput } from '@tutorflow/validation';
 import { parseApiOrigin } from '../auth/profile-client';
@@ -30,9 +31,9 @@ export function createSyncTransport(
   async function send(path: string, method: 'GET' | 'POST', body?: string) {
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
     const attempt = async (refresh: boolean) => {
-      deadline.throwIfAborted();
+      checkAborted(deadline);
       const value = await token(refresh);
-      deadline.throwIfAborted();
+      checkAborted(deadline);
       return request(origin + path, {
         method,
         signal: deadline,

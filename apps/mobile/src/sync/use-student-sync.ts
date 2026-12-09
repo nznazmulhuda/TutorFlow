@@ -1,10 +1,11 @@
+import { Platform } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { openStudentStore } from '../students/store';
 import { createSyncTransport, retryDelay } from './transport';
 
 type Store = Awaited<ReturnType<typeof openStudentStore>>;
 type State = 'disabled' | 'waiting' | 'syncing' | 'synced' | 'offline' | 'error';
-const enabled = process.env.EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED === '1';
+const enabled = Platform.OS === 'web' && process.env.EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED === '1';
 const origin = process.env.EXPO_PUBLIC_TUTORFLOW_API_ORIGIN;
 
 export function useStudentSync(

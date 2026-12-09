@@ -1,6 +1,6 @@
 import { Redirect, Tabs } from 'expo-router';
 import { useState } from 'react';
-import { Platform, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { MainButton } from '../../src/auth/auth-controls';
 import { WorkspaceContext, useWorkspaceAccess } from '../../src/workspace/access';
 import { useAppearance, WorkspaceAppearance } from '../../src/workspace/appearance';
@@ -41,7 +41,7 @@ export default function WorkspaceLayout() {
   const [retry, setRetry] = useState(0);
   const access = useWorkspaceAccess(retry);
 
-  if (Platform.OS !== 'web' || access.state === 'onboarding') return <Redirect href="/sign-in" />;
+  if (access.state === 'onboarding') return <Redirect href="/sign-in" />;
   if (access.state !== 'ready') {
     return (
       <View className="flex-1 items-center justify-center bg-flow-bg p-5">
