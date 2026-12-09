@@ -1,4 +1,4 @@
-name: Android Emulator QA APK
+name: Android QA APK
 
 on:
   push:
@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: tutorflow-android-emulator-qa
+  group: tutorflow-android-qa
   cancel-in-progress: true
 
 jobs:
