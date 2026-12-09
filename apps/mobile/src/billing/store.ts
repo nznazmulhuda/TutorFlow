@@ -1,6 +1,6 @@
 import { appSchema, Database, Model, Q, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
-import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
+import { workspaceAdapter } from '../db/workspace-adapter';
 import {
   billingPlan,
   monthlyFinancialReport,
@@ -122,7 +122,7 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
     reportIssue(message);
   };
   const db = new Database({
-    adapter: new LokiJSAdapter({
+    adapter: workspaceAdapter({
       dbName: name + '-billing',
       schema: appSchema({
         version: 4,
@@ -135,9 +135,6 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
         ],
       }),
       migrations,
-      useWebWorker: false,
-      useIncrementalIndexedDB: true,
-      extraLokiOptions: { autosaveInterval: 300 },
       onSetUpError: () => fail('Billing storage could not open. Reload TutorFlow.'),
       onQuotaExceededError: () =>
         fail('Browser storage is full. Recent billing changes may not be saved.'),

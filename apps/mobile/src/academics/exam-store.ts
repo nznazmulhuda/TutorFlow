@@ -1,5 +1,5 @@
 import { appSchema, Database, Model, Q, tableSchema } from '@nozbe/watermelondb';
-import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
+import { workspaceAdapter } from '../db/workspace-adapter';
 import { examSnapshot, type Exam, type ExamInput, type ExamResult } from '@tutorflow/validation';
 
 const table = tableSchema({
@@ -24,12 +24,9 @@ class ExamRecord extends Model {
 export function createExamStore(name: string, fail: (message: string) => void) {
   // Dedicated local database, covered by the parent tutor lease but not API sync.
   const db = new Database({
-    adapter: new LokiJSAdapter({
+    adapter: workspaceAdapter({
       dbName: name + '-exams',
       schema: appSchema({ version: 1, tables: [table] }),
-      useWebWorker: false,
-      useIncrementalIndexedDB: true,
-      extraLokiOptions: { autosaveInterval: 300 },
       onSetUpError: () => fail('Exam storage could not open. Reload TutorFlow.'),
       onQuotaExceededError: () => fail('Browser storage is full. Changes may not have saved.'),
       extraIncrementalIDBOptions: {

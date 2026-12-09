@@ -1,3 +1,4 @@
+import { withWorkspaceLease } from '../db/workspace-lease';
 import { Database, Model, Q, appSchema, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
 import { synchronize } from '@nozbe/watermelondb/sync';
@@ -7,7 +8,7 @@ import { createExamStore } from '../academics/exam-store';
 import { createSyllabusStore } from '../academics/syllabus-store';
 import { createHomeworkStore } from '../academics/homework-store';
 import { createBillingStore } from '../billing/store';
-import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
+import { workspaceAdapter } from '../db/workspace-adapter';
 import {
   guardianCreate,
   studentCreate,
@@ -193,13 +194,10 @@ function createStudentStore(name: string) {
     if (issue) throw new Error(issue);
   }
   const db = new Database({
-    adapter: new LokiJSAdapter({
+    adapter: workspaceAdapter({
       dbName: name,
       schema,
       migrations,
-      useWebWorker: false,
-      useIncrementalIndexedDB: true,
-      extraLokiOptions: { autosaveInterval: 300 },
       onSetUpError: () => fail('Student storage could not open. Try reloading TutorFlow.'),
       onQuotaExceededError: () =>
         fail('This browser is out of storage. Recent changes may not have reached disk.'),
@@ -543,28 +541,7 @@ export function openStudentStore(tutorId: string): Promise<StudentStore> {
   if (!tutorId) return Promise.reject(new Error('A tutor workspace is required.'));
   const cached = stores.get(tutorId);
   if (cached) return cached;
-  const opened = (async () => {
-    if (!globalThis.indexedDB || !globalThis.crypto?.subtle || !globalThis.navigator?.locks) {
-      throw new Error('This browser cannot open protected local student storage.');
-    }
-    const hash = await globalThis.crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode(tutorId),
-    );
-    const name =
-      'tutorflow-students-v1-' +
-      Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
-    return new Promise<StudentStore>((resolve, reject) => {
-      void navigator.locks
-        .request(name, { ifAvailable: true }, async (lock) => {
-          if (!lock) throw new Error('Students are open in another tab. Close that tab and retry.');
-          resolve(createStudentStore(name));
-          // Web Locks releases this lease when the owning document is discarded.
-          await new Promise<void>(() => {});
-        })
-        .catch(reject);
-    });
-  })();
+  const opened = withWorkspaceLease(tutorId, createStudentStore);
   stores.set(tutorId, opened);
   void opened.catch(() => stores.delete(tutorId));
   return opened;

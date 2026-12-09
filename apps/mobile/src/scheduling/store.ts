@@ -1,6 +1,6 @@
 import { appSchema, Database, Model, Q, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
-import LokiJSAdapter from '@nozbe/watermelondb/adapters/lokijs';
+import { workspaceAdapter } from '../db/workspace-adapter';
 import {
   addCalendarDays,
   attendanceInput,
@@ -129,13 +129,10 @@ export function createScheduleStore(name: string, reportIssue: (message: string)
     reportIssue(reason);
   };
   const db = new Database({
-    adapter: new LokiJSAdapter({
+    adapter: workspaceAdapter({
       dbName: name + '-schedules',
       schema,
       migrations,
-      useWebWorker: false,
-      useIncrementalIndexedDB: true,
-      extraLokiOptions: { autosaveInterval: 300 },
       onSetUpError: () => fail('Schedules could not open. Reload TutorFlow and try again.'),
       onQuotaExceededError: () =>
         fail('Browser storage is full. Recent schedules may not be saved.'),
