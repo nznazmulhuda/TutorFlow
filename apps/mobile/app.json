@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "TutorFlow",
+    "slug": "tutorflow",
+    "version": "0.0.1",
+    "scheme": "tutorflow",
+    "userInterfaceStyle": "dark",
+    "plugins": [
+      "expo-router",
+      "expo-notifications",
+      [
+        "expo-dev-client",
+        {
+          "launchMode": "most-recent"
+        }
+      ]
+    ],
+    "android": {
+      "package": "com.nazmulhuda.tutorflow"
+    },
+    "ios": {
+      "bundleIdentifier": "com.nazmulhuda.tutorflow"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+# Architecture and boundaries
+
+TutorFlow starts as a mobile-first personal tutor application. Expo Web is a local browser preview; production targets are Android and iOS. The agreed first scope covers students and guardians, schedules and attendance, fees and payments, academics, reports, and reminders. It does not include coaching-center accounts, online payments, or school management.
+
+The app writes to WatermelonDB first. Native uses SQLite; web uses LokiJS and IndexedDB. Data moves to Neon through a versioned Fastify API after Firebase token validation; never expose Neon credentials to Expo. The API is deployable to Vercel as a Node runtime function; keep business logic independent of the platform. Use integer minor currency units and enforce tutor ownership server-side. Financial records need an immutable ledger with correcting entries.
+
+## Phase gate
+
+Milestone 0 currently proves local persistence and an isolated sync round trip, not authenticated multi-device sync or production conflict handling. Milestone 1 adds shared domain/validation, real navigation and UI tokens, code quality, schema, authentication, and CI. Then ship offline student CRUD and sync; scheduling/attendance; billing; dashboard/academics; native features; QA; and release. Do not claim bare scaffold features as shipped.
+
+## Local safety
+
+The compatibility sync server only exists inside an automated test. It uses synthetic rows, in-memory storage and Fastify injection. It is not an HTTP route of the development or deployment server. Actual Vercel deployment and cloud projects require authorized access, quotas and plan suitability.

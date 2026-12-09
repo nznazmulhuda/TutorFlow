@@ -1,0 +1,21 @@
+{
+  "cli": {
+    "version": "28.2.0"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "node": "24.22.1",
+      "pnpm": "12.15.0"
+    },
+    "preview": {
+      "distribution": "internal",
+      "node": "24.22.1",
+      "pnpm": "12.15.0",
+      "android": {
+        "buildType": "apk"
+      }
+    }
+  }
+}

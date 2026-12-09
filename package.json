@@ -1,0 +1,22 @@
+{
+  "name": "tutorflow",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@12.15.0",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "typecheck": "turbo run typecheck --concurrency=1",
+    "test": "turbo run test --concurrency=1 && pnpm run test:sync",
+    "dev:web": "pnpm --filter @tutorflow/mobile web",
+    "dev:api": "pnpm --filter @tutorflow/api dev",
+    "doctor": "pnpm --filter @tutorflow/mobile exec expo-doctor",
+    "test:web": "playwright test",
+    "test:sync": "node --test apps/api/tests/compatibility-sync.node.cjs"
+  },
+  "devDependencies": {
+    "turbo": "2.11.14",
+    "@playwright/test": "1.65.2"
+  }
+}

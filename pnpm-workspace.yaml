@@ -1,0 +1,10 @@
+packages:
+  - 'apps/*'
+nodeLinker: hoisted
+networkConcurrency: 4
+childConcurrency: 1
+
+# These optional dependency lifecycle scripts are not needed by the local proof.
+allowBuilds:
+  '@firebase/util': false
+  protobufjs: false

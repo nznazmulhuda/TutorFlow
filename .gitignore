@@ -1,0 +1,13 @@
+node_modules/
+.expo/
+.turbo/
+dist/
+coverage/
+playwright-report/
+test-results/
+.vercel/
+.env*
+!.env.example
+*.tsbuildinfo
+*.local.json
+.DS_Store
