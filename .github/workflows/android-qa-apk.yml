@@ -1,0 +1,107 @@
+name: Android QA APK
+
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tutorflow-android-dev-client
+  cancel-in-progress: true
+
+jobs:
+  emulator-dev-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      TURBO_TELEMETRY_DISABLED: '1'
+      EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.QA_FIREBASE_API_KEY }}
+      EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.QA_FIREBASE_AUTH_DOMAIN }}
+      EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.QA_FIREBASE_PROJECT_ID }}
+      EXPO_PUBLIC_FIREBASE_APP_ID: ${{ vars.QA_FIREBASE_APP_ID }}
+      EXPO_PUBLIC_TUTORFLOW_API_ORIGIN: ${{ vars.QA_TUTORFLOW_API_ORIGIN }}
+      EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '12.15.0'
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint && pnpm typecheck && pnpm test
+      - name: Verify approved HTTPS QA backend and Firebase client configuration
+        env:
+          TUTORFLOW_ANDROID_TEST_API_ORIGIN: https://tutorflowapi.vercel.app
+        run: |
+          node scripts/check-android-preview.mjs
+          node --input-type=module <<'NODE'
+          const response = await fetch(new URL('/api/v1/auth/session', process.env.TUTORFLOW_ANDROID_TEST_API_ORIGIN), {
+            redirect: 'error',
+            credentials: 'omit',
+            signal: AbortSignal.timeout(8000),
+          });
+          if (response.status !== 401 || (await response.json()).error !== 'AUTH_REQUIRED') {
+            throw new Error('The QA API did not reject an unauthenticated session as expected.');
+          }
+          NODE
+          echo 'QA backend: HTTPS health and anonymous auth checks passed; device sign-in is not yet verified.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Generate the native Expo development client
+        working-directory: apps/mobile
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const config = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+          config.expo.name = 'TutorFlow Dev';
+          config.expo.slug = 'tutorflow-emulator-dev';
+          config.expo.scheme = 'tutorflow-dev';
+          config.expo.android.package += '.qa.dev';
+          if (!config.expo.plugins.some((item) => (Array.isArray(item) ? item[0] : item) === 'expo-dev-client')) {
+            throw new Error('The Expo development client plugin is required.');
+          }
+          fs.writeFileSync('app.json', JSON.stringify(config, null, 2) + '\n');
+          NODE
+          pnpm exec expo prebuild --platform android --no-install
+      - name: Build local-Metro emulator APK
+        working-directory: apps/mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --max-workers=2 \
+            -PreactNativeArchitectures=x86_64
+      - name: Verify and stage the development APK
+        run: |
+          set -euo pipefail
+          apk="apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$apk"
+          apksigner=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          "$apksigner" verify --verbose "$apk"
+          aapt="$(dirname "$apksigner")/aapt"
+          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/tutorflow-dev-badging.txt"
+          grep -q "package: name='com.nazmulhuda.tutorflow.qa.dev'" "$RUNNER_TEMP/tutorflow-dev-badging.txt"
+          grep -q '^application-debuggable' "$RUNNER_TEMP/tutorflow-dev-badging.txt"
+          abi=$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $3 ~ /\.so$/ {print $2}' | sort -u)
+          test "$abi" = x86_64
+          mkdir -p artifacts
+          name="TutorFlow-Dev-Emulator-x86_64-${GITHUB_SHA:0:8}.apk"
+          cp "$apk" "artifacts/$name"
+          (cd artifacts && sha256sum "$name" > "$name.sha256")
+          printf 'Local-Metro APK: **%s** (%s bytes, %s)\n' "$name" "$(stat -c %s "$apk")" "$abi" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TutorFlow-Dev-Emulator-x86_64
+          path: artifacts/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
