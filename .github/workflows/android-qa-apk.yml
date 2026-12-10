@@ -2,7 +2,7 @@ name: Android QA APK
 
 on:
   push:
-    branches: [qa/android-apk]
+    branches: [dev]
 
 permissions:
   contents: read
