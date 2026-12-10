@@ -17,12 +17,12 @@ type Palette = {
 
 const palettes: Record<'dark' | 'light', Palette> = {
   dark: {
-    background: '#061312',
-    surface: '#122724',
-    border: '#1C3530',
-    text: '#F2F8F6',
-    secondary: '#A0B8B2',
-    accent: '#19D9B1',
+    background: '#041514',
+    surface: '#0D2120',
+    border: '#1B3633',
+    text: '#F6FAF9',
+    secondary: '#A8BFBA',
+    accent: '#12E0B4',
     danger: '#F88B95',
   },
   light: {

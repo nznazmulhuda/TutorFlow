@@ -1,6 +1,6 @@
 import { confirmLocalSave } from '../../src/device/save-feedback';
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import {
   addCalendarDays,
@@ -18,6 +18,8 @@ import type { LocalReplacement, LocalSchedule } from '../../src/scheduling/store
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
+import { MonthCalendar } from '../../src/scheduling/month-calendar';
+import { Icon } from '../../src/workspace/icon';
 import { WorkspacePage } from '../../src/workspace/page';
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -44,14 +46,28 @@ function initialDraft(today: string) {
 export default function ScheduleScreen() {
   const { tutorId, profile } = useWorkspace();
   const { palette } = useAppearance();
+  const router = useRouter();
+  const { compose } = useLocalSearchParams<{ compose?: string }>();
   const timezone = profile.timezone;
   const today = createWallClock(timezone).dateAt(Date.now());
+  const [selected, setSelected] = useState(today);
+  const [adding, setAdding] = useState(false);
+  useEffect(() => {
+    if (compose !== '1') return;
+    setAdding(true);
+    setDraft((prev) => ({ ...prev, startsOn: selected }));
+    setSessionKey('');
+    setAttendanceKey('');
+    setMoveKey('');
+    router.setParams({ compose: '' });
+  }, [compose, router, selected]);
   const [draft, setDraft] = useState(() => initialDraft(today));
   const [days, setDays] = useState<number[]>([]);
   const [studentId, setStudentId] = useState('');
   const [students, setStudents] = useState<LocalStudent[]>([]);
   const [history, setHistory] = useState<ClassSnapshot[]>([]);
   const [attendanceKey, setAttendanceKey] = useState('');
+  const [sessionKey, setSessionKey] = useState('');
   const [moveKey, setMoveKey] = useState('');
   const [replacements, setReplacements] = useState<LocalReplacement[]>([]);
   const [schedules, setSchedules] = useState<LocalSchedule[]>([]);
@@ -72,12 +88,23 @@ export default function ScheduleScreen() {
           release = store.onStorageIssue((issue) => {
             if (active) setStorageIssue(issue);
           });
-          const [people, rules, savedAttendance, savedMoves] = await Promise.all([
+          const now = Date.now();
+          const center = Date.parse(selected + 'T12:00:00Z');
+          const [people, rules, recent, selectedHistory, savedMoves] = await Promise.all([
             store.list(),
             store.listSchedules(),
-            store.listAttendance(Date.now() - 32 * 86_400_000, Date.now() + 8 * 86_400_000),
+            store.listAttendance(now - 32 * 86400000, now + 8 * 86400000),
+            store.listAttendance(center - 2 * 86400000, center + 2 * 86400000),
             store.listReplacements(),
           ]);
+          const savedAttendance = [
+            ...new Map(
+              [...recent, ...selectedHistory].map((row) => [
+                row.scheduleId + ':' + (row.originalLocalDate ?? row.localDate),
+                row,
+              ]),
+            ).values(),
+          ].sort((a, b) => b.startsAt - a.startsAt);
           if (active) {
             setStudents(people);
             setSchedules(rules);
@@ -96,7 +123,7 @@ export default function ScheduleScreen() {
         active = false;
         release?.();
       };
-    }, [tutorId]),
+    }, [tutorId, selected]),
   );
 
   const activeStudents = students.filter((student) => student.status !== 'archived');
@@ -107,8 +134,8 @@ export default function ScheduleScreen() {
   const moved = new Map(
     replacements.map((item) => [item.scheduleId + ':' + item.original.localDate, item]),
   );
-  const from = addCalendarDays(today, -6);
-  const through = addCalendarDays(today, 6);
+  const from = selected;
+  const through = selected;
   type AgendaRow = ClassOccurrence & {
     rule: LocalSchedule;
     originalDate: string;
@@ -147,6 +174,17 @@ export default function ScheduleScreen() {
       ];
     })
     .sort((a, b) => a.startsAt - b.startsAt);
+
+  const session = next.find(
+    (row) =>
+      row.rule.id + ':' + row.originalDate + (row.replacedOriginal ? ':original' : ':active') ===
+      sessionKey,
+  );
+  const closeSession = () => {
+    setSessionKey('');
+    setAttendanceKey('');
+    setMoveKey('');
+  };
 
   async function save() {
     setProblem('');
@@ -211,7 +249,9 @@ export default function ScheduleScreen() {
       const store = await openStudentStore(tutorId);
       const created = await store.createSchedule(candidate, timezone);
       setSchedules((previous) => [...previous, created]);
-      setDraft(initialDraft(today));
+      setSelected(candidate.startsOn);
+      setAdding(false);
+      setDraft(initialDraft(candidate.startsOn));
       setStudentId('');
       setDays([]);
       setMessage('Weekly schedule saved on this device.');
@@ -223,8 +263,71 @@ export default function ScheduleScreen() {
   }
 
   return (
-    <WorkspacePage title="Schedule">
-      <Text style={{ color: palette.secondary }}>Weekly classes · {timezone}</Text>
+    <WorkspacePage
+      title={session || adding ? undefined : 'Schedule'}
+      transitionKey={adding ? 'compose' : attendanceKey ? 'attendance' : sessionKey || 'calendar'}
+      header={
+        adding ? (
+          <View className="flex-row items-center gap-2">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close new class form"
+              onPress={() => setAdding(false)}
+              className="h-11 w-11 items-center justify-center"
+            >
+              <Icon name="back" color={palette.text} />
+            </Pressable>
+            <Text
+              accessibilityRole="header"
+              className="text-[25px] font-bold"
+              style={{ color: palette.text }}
+            >
+              New class
+            </Text>
+          </View>
+        ) : session ? (
+          <View className="flex-row items-center gap-2">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={attendanceKey ? 'Back to class session' : 'Back to schedule'}
+              onPress={
+                attendanceKey || moveKey
+                  ? () => {
+                      setAttendanceKey('');
+                      setMoveKey('');
+                    }
+                  : closeSession
+              }
+              className="h-11 w-11 items-center justify-center"
+            >
+              <Icon name="back" color={palette.text} />
+            </Pressable>
+            <Text
+              accessibilityRole="header"
+              className="text-[25px] font-bold"
+              style={{ color: palette.text }}
+            >
+              {attendanceKey ? 'Attendance' : 'Class session'}
+            </Text>
+          </View>
+        ) : undefined
+      }
+    >
+      {!session && !adding && (
+        <MonthCalendar
+          selected={selected}
+          onChoose={(date) => {
+            setSelected(date);
+            setAttendanceKey('');
+            setMoveKey('');
+          }}
+        />
+      )}
+      {!adding && !!message && (
+        <Text accessibilityLiveRegion="polite" style={{ color: palette.accent }}>
+          {message}
+        </Text>
+      )}
       {!!storageIssue && (
         <Text accessibilityRole="alert" style={{ color: palette.danger }}>
           {storageIssue}
@@ -234,269 +337,386 @@ export default function ScheduleScreen() {
         <Text style={{ color: palette.secondary }}>Loading schedules…</Text>
       ) : (
         <>
-          <View
-            className="gap-3 rounded-2xl border p-4"
-            style={{ backgroundColor: palette.surface, borderColor: palette.border }}
-          >
-            <Text
-              accessibilityRole="header"
-              className="text-xl font-semibold"
-              style={{ color: palette.text }}
+          {!adding && (
+            <View
+              className="gap-3 rounded-2xl border p-4"
+              style={{ backgroundColor: palette.surface, borderColor: palette.border }}
             >
-              Classes · last and next six days
-            </Text>
-            {!next.length && (
-              <Text style={{ color: palette.secondary }}>No classes scheduled in this period.</Text>
-            )}
-            {next.map(
-              ({ startsAt, localDate, originalDate, startTime, rule, move, replacedOriginal }) => {
-                const key = rule.id + ':' + originalDate;
-                const outcome = byOccurrence.get(key)?.outcome;
-                return (
-                  <View
-                    key={key + (replacedOriginal ? ':original' : ':active')}
-                    className="gap-1 border-t py-2"
-                    style={{ borderColor: palette.border }}
-                  >
-                    <Text className="font-semibold" style={{ color: palette.text }}>
-                      {rule.title} · {names.get(rule.studentId) ?? 'Student'}
-                    </Text>
-                    <Text style={{ color: palette.secondary }}>
-                      {localDate} · {startTime} · {rule.durationMinutes} min · {rule.timezone}
-                    </Text>
-                    {move && !replacedOriginal && (
-                      <Text style={{ color: palette.secondary }}>
-                        {move.kind === 'makeup' ? 'Makeup' : 'Rescheduled'} · originally{' '}
-                        {originalDate}
-                      </Text>
-                    )}
-                    {replacedOriginal && move ? (
-                      <Text style={{ color: palette.secondary }}>
-                        Moved to {move.replacement.localDate} at {move.startTime}
-                      </Text>
-                    ) : outcome ? (
-                      <Text style={{ color: palette.accent }}>{outcomeLabels[outcome.status]}</Text>
-                    ) : attendanceKey === key ? (
-                      <AttendancePanel
-                        key={key}
-                        startsAt={startsAt}
-                        plannedMinutes={rule.durationMinutes}
-                        onClose={() => setAttendanceKey('')}
-                        onSave={async (values) => {
-                          const store = await openStudentStore(tutorId);
-                          const saved = await store.recordAttendance(
-                            rule.id,
-                            originalDate,
-                            values,
-                            startsAt,
-                          );
-                          confirmLocalSave();
-                          setHistory((previous) =>
-                            [saved, ...previous].sort((a, b) => b.startsAt - a.startsAt),
-                          );
-                        }}
-                      />
-                    ) : moveKey === key ? (
-                      <MovePanel
-                        key={key}
-                        defaultDate={localDate < today ? today : localDate}
-                        timezone={rule.timezone}
-                        onClose={() => setMoveKey('')}
-                        onSave={async (values) => {
-                          const store = await openStudentStore(tutorId);
-                          const saved = await store.moveSchedule(rule.id, originalDate, values);
-                          confirmLocalSave();
-                          setReplacements((previous) => [...previous, saved]);
-                        }}
-                      />
-                    ) : (
-                      <View className="flex-row flex-wrap gap-3">
-                        <Pressable
-                          accessibilityRole="button"
-                          className="min-h-11 justify-center"
-                          accessibilityLabel={
-                            'Record class result for ' + rule.title + ' on ' + localDate
-                          }
-                          disabled={!!storageIssue}
-                          onPress={() => {
-                            setMoveKey('');
-                            setAttendanceKey(key);
+              <Text
+                accessibilityRole="header"
+                className="text-xl font-semibold"
+                style={{ color: palette.text }}
+              >
+                {new Intl.DateTimeFormat('en', {
+                  weekday: 'short',
+                  month: 'short',
+                  day: 'numeric',
+                  timeZone: 'UTC',
+                }).format(new Date(selected + 'T12:00:00Z'))}
+              </Text>
+              {!next.length && (
+                <Text style={{ color: palette.secondary }}>No classes scheduled for this day.</Text>
+              )}
+              {(session ? [session] : next).map(
+                ({
+                  startsAt,
+                  localDate,
+                  originalDate,
+                  startTime,
+                  rule,
+                  move,
+                  replacedOriginal,
+                }) => {
+                  const key = rule.id + ':' + originalDate;
+                  const outcome = byOccurrence.get(key)?.outcome;
+                  const rowKey = key + (replacedOriginal ? ':original' : ':active');
+                  if (!session)
+                    return (
+                      <Pressable
+                        key={rowKey}
+                        accessibilityRole="button"
+                        accessibilityLabel={'Open class session: ' + rule.title}
+                        onPress={() => setSessionKey(rowKey)}
+                        className="min-h-[62px] flex-row items-center gap-2.5 rounded-xl px-2 py-2 active:opacity-75"
+                        style={{ backgroundColor: palette.background }}
+                      >
+                        <Text className="w-12 text-xs font-bold" style={{ color: palette.text }}>
+                          {startTime}
+                        </Text>
+                        <View className="min-w-0 flex-1 gap-1">
+                          <Text className="font-bold" style={{ color: palette.text }}>
+                            {names.get(rule.studentId) ?? 'Student'}
+                          </Text>
+                          <Text className="text-xs" style={{ color: palette.secondary }}>
+                            {rule.title} · {rule.durationMinutes} min
+                          </Text>
+                        </View>
+                        <Icon
+                          name={outcome?.status === 'completed' ? 'check' : 'chevron'}
+                          color={palette.accent}
+                          size={16}
+                        />
+                      </Pressable>
+                    );
+                  return (
+                    <View
+                      key={key + (replacedOriginal ? ':original' : ':active')}
+                      className="gap-1 border-t py-2"
+                      style={{ borderColor: palette.border }}
+                    >
+                      <View
+                        className="flex-row items-center gap-3 rounded-xl px-3 py-3"
+                        style={{ backgroundColor: palette.background }}
+                      >
+                        <Icon name="students" color={palette.accent} />
+                        <View className="flex-1">
+                          <Text className="font-bold" style={{ color: palette.text }}>
+                            {names.get(rule.studentId) ?? 'Student'}
+                          </Text>
+                          <Text className="text-xs" style={{ color: palette.secondary }}>
+                            {rule.title} · {rule.durationMinutes} min
+                          </Text>
+                        </View>
+                      </View>
+                      <View
+                        className="flex-row items-center gap-3 rounded-xl px-3 py-3"
+                        style={{ backgroundColor: palette.background }}
+                      >
+                        <Icon name="calendar" color={palette.accent} />
+                        <Text style={{ color: palette.text }}>
+                          {localDate} · {startTime}
+                        </Text>
+                      </View>
+                      {move && !replacedOriginal && (
+                        <Text style={{ color: palette.secondary }}>
+                          {move.kind === 'makeup' ? 'Makeup' : 'Rescheduled'} · originally{' '}
+                          {originalDate}
+                        </Text>
+                      )}
+                      {replacedOriginal && move ? (
+                        <Text style={{ color: palette.secondary }}>
+                          Moved to {move.replacement.localDate} at {move.startTime}
+                        </Text>
+                      ) : outcome ? (
+                        <Text style={{ color: palette.accent }}>
+                          {outcomeLabels[outcome.status]}
+                        </Text>
+                      ) : attendanceKey === key ? (
+                        <AttendancePanel
+                          key={key}
+                          startsAt={startsAt}
+                          plannedMinutes={rule.durationMinutes}
+                          onClose={() => setAttendanceKey('')}
+                          onSave={async (values) => {
+                            const store = await openStudentStore(tutorId);
+                            const saved = await store.recordAttendance(
+                              rule.id,
+                              originalDate,
+                              values,
+                              startsAt,
+                            );
+                            confirmLocalSave();
+                            setHistory((previous) =>
+                              [saved, ...previous].sort((a, b) => b.startsAt - a.startsAt),
+                            );
                           }}
-                        >
-                          <Text style={{ color: palette.accent }}>Record class result</Text>
-                        </Pressable>
-                        {!move && (
+                        />
+                      ) : moveKey === key ? (
+                        <MovePanel
+                          key={key}
+                          defaultDate={localDate < today ? today : localDate}
+                          timezone={rule.timezone}
+                          onClose={() => setMoveKey('')}
+                          onSave={async (values) => {
+                            const store = await openStudentStore(tutorId);
+                            const saved = await store.moveSchedule(rule.id, originalDate, values);
+                            confirmLocalSave();
+                            setReplacements((previous) => [...previous, saved]);
+                          }}
+                        />
+                      ) : (
+                        <View className="gap-2">
                           <Pressable
                             accessibilityRole="button"
                             className="min-h-11 justify-center"
-                            accessibilityLabel={'Move ' + rule.title + ' on ' + localDate}
+                            accessibilityLabel={
+                              'Record class result for ' + rule.title + ' on ' + localDate
+                            }
                             disabled={!!storageIssue}
                             onPress={() => {
-                              setAttendanceKey('');
-                              setMoveKey(key);
+                              setMoveKey('');
+                              setAttendanceKey(key);
                             }}
                           >
                             <Text style={{ color: palette.accent }}>
-                              {startsAt <= Date.now() ? 'Schedule makeup' : 'Reschedule'}
+                              Attendance · Record class result
                             </Text>
                           </Pressable>
-                        )}
-                      </View>
-                    )}
-                  </View>
-                );
-              },
-            )}
-          </View>
+                          {!move && (
+                            <Pressable
+                              accessibilityRole="button"
+                              className="min-h-11 justify-center"
+                              accessibilityLabel={'Move ' + rule.title + ' on ' + localDate}
+                              disabled={!!storageIssue}
+                              onPress={() => {
+                                setAttendanceKey('');
+                                setMoveKey(key);
+                              }}
+                            >
+                              <Text style={{ color: palette.accent }}>
+                                {startsAt <= Date.now() ? 'Schedule makeup' : 'Reschedule'}
+                              </Text>
+                            </Pressable>
+                          )}
+                        </View>
+                      )}
+                      {!attendanceKey && !moveKey && (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => router.navigate('/workspace/homework')}
+                          className="min-h-12 flex-row items-center gap-2 rounded-xl px-3"
+                          style={{ backgroundColor: palette.background }}
+                        >
+                          <Icon name="check" color={palette.accent} size={17} />
+                          <Text style={{ color: palette.text }} className="flex-1">
+                            Homework
+                          </Text>
+                          <Icon name="chevron" color={palette.secondary} size={16} />
+                        </Pressable>
+                      )}
+                    </View>
+                  );
+                },
+              )}
+            </View>
+          )}
 
-          <View
-            className="gap-3 rounded-2xl border p-4"
-            style={{ backgroundColor: palette.surface, borderColor: palette.border }}
-          >
-            <Text
-              accessibilityRole="header"
-              className="text-xl font-semibold"
-              style={{ color: palette.text }}
-            >
-              Recent class history
-            </Text>
-            {!history.length && (
-              <Text style={{ color: palette.secondary }}>Saved class results appear here.</Text>
-            )}
-            {history.map((row) => (
-              <View
-                key={row.scheduleId + ':' + (row.originalLocalDate ?? row.localDate)}
-                className="gap-1 border-t py-2"
-                style={{ borderColor: palette.border }}
-              >
-                <Text className="font-semibold" style={{ color: palette.text }}>
-                  {row.title} · {row.studentName}
-                </Text>
-                <Text style={{ color: palette.secondary }}>
-                  {row.localDate} · {outcomeLabels[row.outcome.status]}
-                </Text>
-                {row.originalLocalDate && (
-                  <Text style={{ color: palette.secondary }}>
-                    Originally scheduled for {row.originalLocalDate}
+          {!session && (
+            <>
+              {!adding && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Add a weekly class"
+                  className="h-14 w-14 items-center justify-center rounded-full self-end"
+                  style={{ backgroundColor: palette.accent }}
+                  onPress={() => {
+                    setDraft((prev) => ({ ...prev, startsOn: selected }));
+                    setAdding(!adding);
+                  }}
+                >
+                  <View style={{ transform: [{ rotate: adding ? '45deg' : '0deg' }] }}>
+                    <Icon name="plus" color={palette.background} size={25} />
+                  </View>
+                </Pressable>
+              )}
+              {adding && (
+                <View
+                  className="gap-4 rounded-2xl border p-4"
+                  style={{ backgroundColor: palette.surface, borderColor: palette.border }}
+                >
+                  <Text
+                    accessibilityRole="header"
+                    className="text-xl font-semibold"
+                    style={{ color: palette.text }}
+                  >
+                    Add a weekly class
                   </Text>
-                )}
-                {row.outcome.status === 'completed' && (
-                  <>
+                  {!activeStudents.length ? (
                     <Text style={{ color: palette.secondary }}>
-                      {row.outcome.actualDurationMinutes} min taught
+                      Add an active student before creating a schedule.
                     </Text>
-                    {!!row.outcome.topic && (
-                      <Text style={{ color: palette.secondary }}>Topic: {row.outcome.topic}</Text>
-                    )}
-                    {!!row.outcome.homework && (
-                      <Text style={{ color: palette.secondary }}>
-                        Homework: {row.outcome.homework}
-                      </Text>
-                    )}
-                  </>
-                )}
-                {!!row.outcome.notes && (
-                  <Text style={{ color: palette.secondary }}>Notes: {row.outcome.notes}</Text>
-                )}
-              </View>
-            ))}
-          </View>
-
-          <View
-            className="gap-4 rounded-2xl border p-4"
-            style={{ backgroundColor: palette.surface, borderColor: palette.border }}
-          >
-            <Text
-              accessibilityRole="header"
-              className="text-xl font-semibold"
-              style={{ color: palette.text }}
-            >
-              Add a weekly class
-            </Text>
-            {!activeStudents.length ? (
-              <Text style={{ color: palette.secondary }}>
-                Add an active student before creating a schedule.
-              </Text>
-            ) : (
-              <>
-                <View className="flex-row flex-wrap gap-2" accessibilityLabel="Choose a student">
-                  {activeStudents.map((student) => (
-                    <Pressable
-                      key={student.id}
-                      className="min-h-11 justify-center rounded-lg border px-3"
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: studentId === student.id }}
-                      onPress={() => setStudentId(student.id)}
-                      style={{
-                        borderColor: studentId === student.id ? palette.accent : palette.border,
-                      }}
-                    >
-                      <Text
-                        style={{ color: studentId === student.id ? palette.accent : palette.text }}
+                  ) : (
+                    <>
+                      <View
+                        className="flex-row flex-wrap gap-2"
+                        accessibilityLabel="Choose a student"
                       >
-                        {student.fullName}
-                      </Text>
-                    </Pressable>
-                  ))}
+                        {activeStudents.map((student) => (
+                          <Pressable
+                            key={student.id}
+                            className="min-h-11 justify-center rounded-lg border px-3"
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: studentId === student.id }}
+                            onPress={() => setStudentId(student.id)}
+                            style={{
+                              borderColor:
+                                studentId === student.id ? palette.accent : palette.border,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                color: studentId === student.id ? palette.accent : palette.text,
+                              }}
+                            >
+                              {student.fullName}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                      <View className="flex-row flex-wrap gap-2">
+                        {weekdays.map((day, index) => (
+                          <Pressable
+                            key={day}
+                            className="min-h-11 justify-center rounded-lg border px-3"
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: days.includes(index) }}
+                            onPress={() =>
+                              setDays((previous) =>
+                                previous.includes(index)
+                                  ? previous.filter((item) => item !== index)
+                                  : [...previous, index],
+                              )
+                            }
+                            style={{
+                              borderColor: days.includes(index) ? palette.accent : palette.border,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                color: days.includes(index) ? palette.accent : palette.text,
+                              }}
+                            >
+                              {day}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                      {fields.map(([key, label, placeholder]) => (
+                        <View className="gap-1" key={key}>
+                          <Text style={{ color: palette.text }}>{label}</Text>
+                          <TextInput
+                            accessibilityLabel={label}
+                            value={draft[key]}
+                            onChangeText={(value) =>
+                              setDraft((previous) => ({ ...previous, [key]: value }))
+                            }
+                            placeholder={placeholder}
+                            placeholderTextColor={palette.secondary}
+                            className="min-h-11 rounded-lg border px-3"
+                            style={{ color: palette.text, borderColor: palette.border }}
+                          />
+                        </View>
+                      ))}
+                      {!!problem && (
+                        <Text accessibilityRole="alert" style={{ color: palette.danger }}>
+                          {problem}
+                        </Text>
+                      )}
+                      {!!message && (
+                        <Text accessibilityLiveRegion="polite" style={{ color: palette.accent }}>
+                          {message}
+                        </Text>
+                      )}
+                      <MainButton
+                        label={saving ? 'Saving…' : 'Save weekly class'}
+                        disabled={saving || !!storageIssue}
+                        onPress={() => void save()}
+                      />
+                    </>
+                  )}
                 </View>
-                <View className="flex-row flex-wrap gap-2">
-                  {weekdays.map((day, index) => (
-                    <Pressable
-                      key={day}
-                      className="min-h-11 justify-center rounded-lg border px-3"
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: days.includes(index) }}
-                      onPress={() =>
-                        setDays((previous) =>
-                          previous.includes(index)
-                            ? previous.filter((item) => item !== index)
-                            : [...previous, index],
-                        )
-                      }
-                      style={{
-                        borderColor: days.includes(index) ? palette.accent : palette.border,
-                      }}
+              )}
+
+              {!adding && (
+                <View
+                  className="gap-3 rounded-2xl border p-4"
+                  style={{ backgroundColor: palette.surface, borderColor: palette.border }}
+                >
+                  <Text
+                    accessibilityRole="header"
+                    className="text-xl font-semibold"
+                    style={{ color: palette.text }}
+                  >
+                    Recent class history
+                  </Text>
+                  {!history.length && (
+                    <Text style={{ color: palette.secondary }}>
+                      Saved class results appear here.
+                    </Text>
+                  )}
+                  {history.map((row) => (
+                    <View
+                      key={row.scheduleId + ':' + (row.originalLocalDate ?? row.localDate)}
+                      className="gap-1 border-t py-2"
+                      style={{ borderColor: palette.border }}
                     >
-                      <Text style={{ color: days.includes(index) ? palette.accent : palette.text }}>
-                        {day}
+                      <Text className="font-semibold" style={{ color: palette.text }}>
+                        {row.title} · {row.studentName}
                       </Text>
-                    </Pressable>
+                      <Text style={{ color: palette.secondary }}>
+                        {row.localDate} · {outcomeLabels[row.outcome.status]}
+                      </Text>
+                      {row.originalLocalDate && (
+                        <Text style={{ color: palette.secondary }}>
+                          Originally scheduled for {row.originalLocalDate}
+                        </Text>
+                      )}
+                      {row.outcome.status === 'completed' && (
+                        <>
+                          <Text style={{ color: palette.secondary }}>
+                            {row.outcome.actualDurationMinutes} min taught
+                          </Text>
+                          {!!row.outcome.topic && (
+                            <Text style={{ color: palette.secondary }}>
+                              Topic: {row.outcome.topic}
+                            </Text>
+                          )}
+                          {!!row.outcome.homework && (
+                            <Text style={{ color: palette.secondary }}>
+                              Homework: {row.outcome.homework}
+                            </Text>
+                          )}
+                        </>
+                      )}
+                      {!!row.outcome.notes && (
+                        <Text style={{ color: palette.secondary }}>Notes: {row.outcome.notes}</Text>
+                      )}
+                    </View>
                   ))}
                 </View>
-                {fields.map(([key, label, placeholder]) => (
-                  <View className="gap-1" key={key}>
-                    <Text style={{ color: palette.text }}>{label}</Text>
-                    <TextInput
-                      accessibilityLabel={label}
-                      value={draft[key]}
-                      onChangeText={(value) =>
-                        setDraft((previous) => ({ ...previous, [key]: value }))
-                      }
-                      placeholder={placeholder}
-                      placeholderTextColor={palette.secondary}
-                      className="min-h-11 rounded-lg border px-3"
-                      style={{ color: palette.text, borderColor: palette.border }}
-                    />
-                  </View>
-                ))}
-                {!!problem && (
-                  <Text accessibilityRole="alert" style={{ color: palette.danger }}>
-                    {problem}
-                  </Text>
-                )}
-                {!!message && (
-                  <Text accessibilityLiveRegion="polite" style={{ color: palette.accent }}>
-                    {message}
-                  </Text>
-                )}
-                <MainButton
-                  label={saving ? 'Saving…' : 'Save weekly class'}
-                  disabled={saving || !!storageIssue}
-                  onPress={() => void save()}
-                />
-              </>
-            )}
-          </View>
+              )}
+            </>
+          )}
         </>
       )}
     </WorkspacePage>

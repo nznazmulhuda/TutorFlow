@@ -9,7 +9,18 @@ import { DeviceLockSettings } from '../../src/device/workspace-lock';
 import { ReminderSettings } from '../../src/reminders/settings';
 import { useWorkspace } from '../../src/workspace/access';
 import { appearanceChoices, useAppearance } from '../../src/workspace/appearance';
+import { Icon, type IconName } from '../../src/workspace/icon';
 import { WorkspacePage } from '../../src/workspace/page';
+
+const tools = [
+  ['/workspace/notifications', 'Notifications', 'bell'],
+  ['/workspace/finance-report', 'Reports & analytics', 'chart'],
+  ['/workspace/expenses', 'Expenses', 'wallet'],
+  ['/workspace/progress', 'Student progress', 'students'],
+  ['/workspace/exams', 'Exams', 'calendar'],
+  ['/workspace/syllabus', 'Syllabus', 'cap'],
+  ['/workspace/homework', 'Homework', 'check'],
+] as const satisfies ReadonlyArray<readonly [string, string, IconName]>;
 
 export default function WorkspaceMore() {
   const { profile, signOut, tutorId } = useWorkspace();
@@ -55,64 +66,47 @@ export default function WorkspaceMore() {
   }
 
   return (
-    <WorkspacePage title="More">
+    <WorkspacePage title="Settings">
+      <View
+        className="flex-row items-center gap-3 rounded-xl p-3"
+        style={{ backgroundColor: palette.surface }}
+      >
+        <View
+          className="h-12 w-12 items-center justify-center rounded-full"
+          style={{ backgroundColor: palette.accent + '2A' }}
+        >
+          <Icon name="cap" color={palette.accent} />
+        </View>
+        <View className="min-w-0 flex-1 gap-1">
+          <Text className="text-base font-bold" style={{ color: palette.text }}>
+            {profile.displayName}
+          </Text>
+          <Text className="text-xs" style={{ color: palette.secondary }}>
+            {profile.timezone} · {profile.currency}
+          </Text>
+        </View>
+      </View>
+      <View className="gap-1.5">
+        {tools.map(([href, label, icon]) => (
+          <Link href={href} asChild key={href}>
+            <Pressable
+              accessibilityRole="link"
+              className="min-h-12 flex-row items-center gap-3 rounded-xl px-3 active:opacity-75"
+              style={{ backgroundColor: palette.surface }}
+            >
+              <Icon name={icon} color={palette.accent} size={19} />
+              <Text className="flex-1 font-medium" style={{ color: palette.text }}>
+                {label}
+              </Text>
+              <Icon name="chevron" color={palette.secondary} size={15} />
+            </Pressable>
+          </Link>
+        ))}
+      </View>
       <DeviceLockSettings />
       <ReminderSettings />
       <WorkspaceSyncSettings />
       <BackgroundSyncSettings />
-      <Link href="/workspace/finance-report" asChild>
-        <Pressable accessibilityRole="link" className="min-h-12 justify-center self-start">
-          <Text className="text-base font-semibold" style={{ color: palette.accent }}>
-            Monthly finances
-          </Text>
-        </Pressable>
-      </Link>
-      <Link href="/workspace/progress" asChild>
-        <Pressable accessibilityRole="link" className="min-h-12 justify-center self-start">
-          <Text className="text-base font-semibold" style={{ color: palette.accent }}>
-            Student progress
-          </Text>
-        </Pressable>
-      </Link>
-      <Link href="/workspace/exams" asChild>
-        <Pressable accessibilityRole="link" className="min-h-12 justify-center self-start">
-          <Text className="text-base font-semibold" style={{ color: palette.accent }}>
-            Exams
-          </Text>
-        </Pressable>
-      </Link>
-      <Link href="/workspace/syllabus" asChild>
-        <Pressable accessibilityRole="link" className="min-h-12 justify-center self-start">
-          <Text className="text-base font-semibold" style={{ color: palette.accent }}>
-            Syllabus
-          </Text>
-        </Pressable>
-      </Link>
-      <Link href="/workspace/homework" asChild>
-        <Pressable accessibilityRole="link" className="min-h-12 justify-center self-start">
-          <Text className="text-base font-semibold" style={{ color: palette.accent }}>
-            Homework
-          </Text>
-        </Pressable>
-      </Link>
-      <View
-        className="gap-1 rounded-xl border p-5"
-        style={{ borderColor: palette.border, backgroundColor: palette.surface }}
-      >
-        <Text
-          accessibilityRole="header"
-          style={{ color: palette.text }}
-          className="text-lg font-semibold"
-        >
-          Tutor profile
-        </Text>
-        <Text style={{ color: palette.secondary }} className="text-base">
-          {profile.displayName}
-        </Text>
-        <Text style={{ color: palette.secondary }} className="text-base">
-          {profile.timezone} · {profile.currency}
-        </Text>
-      </View>
       <View className="gap-3">
         <Text
           accessibilityRole="header"

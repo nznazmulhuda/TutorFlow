@@ -2,6 +2,8 @@ import { studentCreate, type StudentCreate } from '@tutorflow/validation';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { useStudentSync } from '../../src/sync/use-student-sync';
+import { taka } from '../../src/billing/controls';
+import { Icon } from '../../src/workspace/icon';
 import { MainButton } from '../../src/auth/auth-controls';
 import { GuardianPanel } from '../../src/students/guardian-panel';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
@@ -54,6 +56,30 @@ function amountInMinorUnits(value: string) {
   return Number(cents);
 }
 
+function Avatar({ name, color, large }: { name: string; color: string; large?: boolean }) {
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
+  return (
+    <View
+      className={
+        large
+          ? 'h-[76px] w-[76px] items-center justify-center rounded-full'
+          : 'h-10 w-10 items-center justify-center rounded-full'
+      }
+      style={{ backgroundColor: color + '30' }}
+    >
+      <Text className={large ? 'text-[26px] font-bold' : 'font-bold'} style={{ color }}>
+        {initials}
+      </Text>
+    </View>
+  );
+}
+
 export default function StudentsScreen() {
   const { tutorId, getIdToken } = useWorkspace();
   const { palette } = useAppearance();
@@ -62,7 +88,10 @@ export default function StudentsScreen() {
   const [form, setForm] = useState<{ id?: string; draft: Draft }>();
   const [guardianStudent, setGuardianStudent] = useState<LocalStudent>();
   const [search, setSearch] = useState('');
-  const [archived, setArchived] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'active' | 'paused' | 'archived'>('all');
+  const [selectedId, setSelectedId] = useState('');
+  const selected = rows.find((row) => row.id === selectedId);
+  const archived = filter === 'archived';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [storageIssue, setStorageIssue] = useState<string>();
@@ -147,7 +176,7 @@ export default function StudentsScreen() {
 
   const matching = rows.filter(
     (row) =>
-      (row.status === 'archived') === archived &&
+      (filter === 'all' ? row.status !== 'archived' : row.status === filter) &&
       [row.fullName, row.phone, row.institution, row.grade].some((value) =>
         value?.toLowerCase().includes(search.trim().toLowerCase()),
       ),
@@ -160,20 +189,59 @@ export default function StudentsScreen() {
   const inputClass = 'min-h-12 rounded-xl border px-4 py-3 text-base';
 
   return (
-    <WorkspacePage title="Students">
-      <Text style={{ color: palette.secondary }} className="text-base leading-6">
-        {syncStatus === 'disabled'
-          ? 'Student records are stored on this device. Cloud sync is disabled.'
-          : (
-              {
-                waiting: 'Waiting to sync local records.',
-                syncing: 'Syncing to TutorFlow…',
-                synced: 'Sync completed.',
-                offline: 'Offline. Changes stay on this device.',
-                error: 'Could not sync. Local changes are kept.',
-              } as const
-            )[syncStatus]}
-      </Text>
+    <WorkspacePage
+      title={selected ? undefined : 'Students'}
+      transitionKey={form ? 'form' : guardianStudent ? 'guardians' : selectedId || 'list'}
+      floating={
+        store &&
+        !form &&
+        !guardianStudent &&
+        !selected &&
+        !archived && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add student"
+            disabled={!!storageIssue}
+            onPress={() => {
+              setError(undefined);
+              setForm({ draft: { ...empty } });
+            }}
+            className="h-14 w-14 items-center justify-center rounded-full active:opacity-75"
+            style={{ backgroundColor: palette.accent }}
+          >
+            <Icon name="plus" color={palette.background} size={25} />
+          </Pressable>
+        )
+      }
+      header={
+        selected ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to students"
+            onPress={() => {
+              setSelectedId('');
+              setGuardianStudent(undefined);
+              setForm(undefined);
+            }}
+            className="h-11 w-11 items-center justify-center"
+          >
+            <Icon name="back" color={palette.text} />
+          </Pressable>
+        ) : undefined
+      }
+    >
+      {(syncStatus === 'syncing' || syncStatus === 'error') && (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ color: palette.secondary }}
+          className="text-xs"
+        >
+          {syncStatus === 'syncing'
+            ? 'Syncing to TutorFlow…'
+            : 'Could not sync. Local changes are kept.'}
+        </Text>
+      )}
+
       {store && syncStatus !== 'disabled' && (
         <MainButton
           label="Sync now"
@@ -202,99 +270,183 @@ export default function StudentsScreen() {
           onBack={() => setGuardianStudent(undefined)}
         />
       )}
-      {store && !form && !guardianStudent && (
-        <>
-          {!archived && (
-            <MainButton
-              label="Add student"
-              disabled={!!storageIssue}
-              onPress={() => {
-                setError(undefined);
-                setForm({ draft: { ...empty } });
-              }}
-            />
-          )}
-          <TextInput
-            accessibilityLabel="Search students"
-            placeholder="Search by name, phone, school, or grade"
-            placeholderTextColor={palette.secondary}
-            style={inputStyle}
-            className={inputClass}
-            value={search}
-            onChangeText={setSearch}
-          />
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setArchived((value) => !value)}
-            className="min-h-12 self-start justify-center"
-          >
-            <Text style={{ color: palette.accent }} className="font-semibold">
-              {archived ? 'Show current students' : 'Show archived students'}
-            </Text>
-          </Pressable>
-          {matching.length === 0 && (
-            <Text style={{ color: palette.secondary }}>
-              {search
-                ? 'No students match your search.'
-                : archived
-                  ? 'No archived students.'
-                  : 'No students yet.'}
-            </Text>
-          )}
-          {matching.map((row) => (
-            <View key={row.id} className="gap-2 rounded-xl border p-4" style={inputStyle}>
+      {store &&
+        !form &&
+        !guardianStudent &&
+        (selected ? (
+          <>
+            <View className="items-center gap-2 py-3">
+              <Avatar name={selected.fullName} color={palette.accent} large />
               <Text
                 accessibilityRole="header"
-                className="text-lg font-semibold"
+                className="text-2xl font-bold"
                 style={{ color: palette.text }}
               >
-                {row.fullName}
+                {selected.fullName}
               </Text>
-              {!!row.phone && <Text style={{ color: palette.secondary }}>{row.phone}</Text>}
-              {!!row.institution && (
-                <Text style={{ color: palette.secondary }}>{row.institution}</Text>
+              {!!selected.grade && (
+                <Text style={{ color: palette.secondary }}>{selected.grade}</Text>
               )}
-              <View className="flex-row flex-wrap gap-4">
+            </View>
+            <View className="flex-row gap-2">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={'Guardians for ' + selected.fullName}
+                disabled={busy}
+                onPress={() => {
+                  setError(undefined);
+                  setGuardianStudent(selected);
+                }}
+                className="min-h-14 flex-1 items-center justify-center gap-1 rounded-xl"
+                style={{ backgroundColor: palette.surface }}
+              >
+                <Icon name="students" color={palette.accent} size={17} />
+                <Text style={{ color: palette.accent }}>Guardians</Text>
+              </Pressable>
+              {selected.status !== 'archived' && (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Guardians for ${row.fullName}`}
-                  disabled={busy}
-                  className="min-h-12 justify-center"
+                  accessibilityLabel={'Edit ' + selected.fullName}
+                  disabled={busy || !!storageIssue}
                   onPress={() => {
                     setError(undefined);
-                    setGuardianStudent(row);
+                    setForm({ id: selected.id, draft: editDraft(selected) });
                   }}
+                  className="min-h-14 flex-1 items-center justify-center gap-1 rounded-xl"
+                  style={{ backgroundColor: palette.surface }}
                 >
-                  <Text style={{ color: palette.accent }}>Guardians</Text>
+                  <Icon name="more" color={palette.accent} size={17} />
+                  <Text style={{ color: palette.accent }}>Edit</Text>
                 </Pressable>
-                {!archived && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Edit ${row.fullName}`}
-                    disabled={busy || !!storageIssue}
-                    className="min-h-12 justify-center"
-                    onPress={() => {
-                      setError(undefined);
-                      setForm({ id: row.id, draft: editDraft(row) });
-                    }}
-                  >
-                    <Text style={{ color: palette.accent }}>Edit</Text>
-                  </Pressable>
-                )}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${archived ? 'Restore' : 'Archive'} ${row.fullName}`}
-                  disabled={busy || !!storageIssue}
-                  className="min-h-12 justify-center"
-                  onPress={() => void run((database) => database.setArchived(row.id, !archived))}
-                >
-                  <Text style={{ color: palette.accent }}>{archived ? 'Restore' : 'Archive'}</Text>
-                </Pressable>
-              </View>
+              )}
             </View>
-          ))}
-        </>
-      )}
+            <Text className="text-base font-bold" style={{ color: palette.accent }}>
+              Overview
+            </Text>
+            <View className="rounded-xl px-4" style={{ backgroundColor: palette.surface }}>
+              {[
+                ['Phone', selected.phone],
+                ['Institution', selected.institution],
+                [
+                  'Monthly fee',
+                  selected.monthlyFeeMinor === null ? null : taka(selected.monthlyFeeMinor),
+                ],
+                ['Notes', selected.notes],
+              ].map(([label, value], i) => (
+                <View
+                  key={label}
+                  className="flex-row justify-between gap-3 py-3.5"
+                  style={{ borderTopWidth: i ? 1 : 0, borderTopColor: palette.border }}
+                >
+                  <Text style={{ color: palette.secondary }}>{label}</Text>
+                  <Text
+                    className="max-w-[67%] text-right font-medium"
+                    style={{ color: palette.text }}
+                  >
+                    {value || '—'}
+                  </Text>
+                </View>
+              ))}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                (selected.status === 'archived' ? 'Restore ' : 'Archive ') + selected.fullName
+              }
+              disabled={busy || !!storageIssue}
+              className="min-h-11 justify-center self-start"
+              onPress={() =>
+                void run(async (database) => {
+                  await database.setArchived(selected.id, selected.status !== 'archived');
+                  setSelectedId('');
+                })
+              }
+            >
+              <Text style={{ color: palette.secondary }}>
+                {selected.status === 'archived' ? 'Restore student' : 'Archive student'}
+              </Text>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            <View className="relative justify-center">
+              <View className="absolute left-3 z-10" pointerEvents="none">
+                <Icon name="search" size={18} color={palette.secondary} />
+              </View>
+              <TextInput
+                accessibilityLabel="Search students"
+                placeholder="Search students…"
+                placeholderTextColor={palette.secondary}
+                style={inputStyle}
+                className={inputClass + ' pl-10'}
+                value={search}
+                onChangeText={setSearch}
+              />
+            </View>
+            <View className="flex-row flex-wrap gap-2">
+              {(['all', 'active', 'paused', 'archived'] as const).map((mode) => {
+                const isChosen = filter === mode;
+                const count = rows.filter((row) =>
+                  mode === 'all' ? row.status !== 'archived' : row.status === mode,
+                ).length;
+                return (
+                  <Pressable
+                    key={mode}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isChosen }}
+                    onPress={() => setFilter(mode)}
+                    className="min-h-10 justify-center rounded-full px-3"
+                    style={{ backgroundColor: isChosen ? palette.accent : palette.surface }}
+                  >
+                    <Text
+                      className="text-xs font-semibold capitalize"
+                      style={{ color: isChosen ? palette.background : palette.text }}
+                    >
+                      {mode} ({count})
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {matching.length === 0 && (
+              <Text style={{ color: palette.secondary }}>
+                {search
+                  ? 'No students match your search.'
+                  : archived
+                    ? 'No archived students.'
+                    : 'No students yet.'}
+              </Text>
+            )}
+            <View className="gap-1.5">
+              {matching.map((row, index) => {
+                const hue = [palette.accent, '#6BC2D1', '#E9A8D0', '#EACA78'][index % 4];
+                return (
+                  <Pressable
+                    key={row.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={'Open ' + row.fullName}
+                    onPress={() => setSelectedId(row.id)}
+                    className="min-h-[64px] flex-row items-center gap-3 rounded-xl px-3 py-2.5"
+                    style={({ pressed }) => ({
+                      backgroundColor: pressed ? palette.accent + '25' : palette.surface,
+                    })}
+                  >
+                    <Avatar name={row.fullName} color={hue} />
+                    <View className="min-w-0 flex-1 gap-1">
+                      <Text className="font-bold" style={{ color: palette.text }}>
+                        {row.fullName}
+                      </Text>
+                      <Text className="text-xs" style={{ color: palette.secondary }}>
+                        {[row.grade, row.institution].filter(Boolean).join(' · ') || row.status}
+                      </Text>
+                    </View>
+                    <Icon name="chevron" size={16} color={palette.secondary} />
+                  </Pressable>
+                );
+              })}
+            </View>
+          </>
+        ))}
       {form && (
         <View className="gap-3">
           <Text

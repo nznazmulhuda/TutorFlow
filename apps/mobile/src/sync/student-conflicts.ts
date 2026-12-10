@@ -18,23 +18,41 @@ const labels = {
   notes: 'Notes',
   status: 'Status',
 };
+const tablesToReview = ['students', 'guardians'] as const;
+type ReviewTable = (typeof tablesToReview)[number];
 type Field = keyof typeof labels;
+const reviewFields: Record<ReviewTable, Field[]> = {
+  students: Object.keys(labels) as Field[],
+  guardians: ['full_name', 'phone'],
+};
 type Value = string | number | null;
 type Fields = { field: Field; label: string; local: Value; cloud: Value };
-export type StudentSyncConflict = { id: string; student: string; differences: Fields[] };
+export type StudentSyncConflict = {
+  table: ReviewTable;
+  id: string;
+  name: string;
+  differences: Fields[];
+};
+type StoredConflict =
+  | StudentSyncConflict
+  | (Omit<StudentSyncConflict, 'table' | 'name'> & {
+      student: string;
+    });
+const keyFor = (table: ReviewTable, id: string) => `${table}:${id}`;
 type TableChanges = Record<string, SyncTableChangeSet>;
 
 function normalized(value: unknown): Value {
   return typeof value === 'string' || typeof value === 'number' ? value : null;
 }
 
-export function compareStudentVersions(
+function compareVersions(
+  table: ReviewTable,
   local: Record<string, unknown>,
   cloud: Record<string, unknown>,
   existing?: StudentSyncConflict,
 ): StudentSyncConflict | null {
   const dirty = new Set(String(local._changed ?? '').split(','));
-  const differences = (Object.keys(labels) as Field[]).flatMap((field) => {
+  const differences = reviewFields[table].flatMap((field) => {
     const a = normalized(local[field]),
       b = normalized(cloud[field]);
     const pending = existing?.differences.some((value) => value.field === field);
@@ -44,15 +62,17 @@ export function compareStudentVersions(
   });
   return differences.length
     ? {
+        table,
         id: String(local.id),
-        student: String(local.full_name || cloud.full_name || 'Student'),
+        name: String(
+          local.full_name || cloud.full_name || (table === 'students' ? 'Student' : 'Guardian'),
+        ),
         differences,
       }
     : null;
 }
 
 export function protectStudentSync(database: Database) {
-  const students = database.get('students');
   let active: Promise<void> | undefined;
   let tail = Promise.resolve();
   const observers = new Set<() => void>();
@@ -66,7 +86,12 @@ export function protectStudentSync(database: Database) {
     return release;
   }
   async function read() {
-    return (await database.localStorage.get<StudentSyncConflict[]>(conflictKey)) ?? [];
+    const saved = (await database.localStorage.get<StoredConflict[]>(conflictKey)) ?? [];
+    return saved.map((item): StudentSyncConflict =>
+      'table' in item
+        ? item
+        : { table: 'students', id: item.id, name: item.student, differences: item.differences },
+    );
   }
   async function persist(value: StudentSyncConflict[]) {
     await database.localStorage.set(conflictKey, value);
@@ -93,9 +118,11 @@ export function protectStudentSync(database: Database) {
     async resolve(snapshot: StudentSyncConflict, choice: 'local' | 'cloud') {
       return write(async () => {
         const inbox = await read();
-        const saved = inbox.find((item) => item.id === snapshot.id);
+        const matches = (item: StudentSyncConflict) =>
+          item.table === snapshot.table && item.id === snapshot.id;
+        const saved = inbox.find(matches);
         if (!saved || JSON.stringify(saved) !== JSON.stringify(snapshot)) return false;
-        const row = await students.find(saved.id);
+        const row = await database.get(saved.table).find(saved.id);
         if (
           saved.differences.some(({ field, local }) => normalized(row._getRaw(field)) !== local)
         ) {
@@ -106,7 +133,7 @@ export function protectStudentSync(database: Database) {
               local: normalized(row._getRaw(field.field)),
             })),
           };
-          await persist(inbox.map((item) => (item.id === saved.id ? updated : item)));
+          await persist(inbox.map((item) => (matches(item) ? updated : item)));
           return false;
         }
         if (choice === 'cloud') {
@@ -115,7 +142,7 @@ export function protectStudentSync(database: Database) {
           });
         }
         // Choosing local keeps dirty fields; the next pull will question a newer cloud edit again.
-        await persist(inbox.filter((item) => item.id !== saved.id));
+        await persist(inbox.filter((item) => !matches(item)));
         return true;
       });
     },
@@ -134,30 +161,34 @@ export function protectStudentSync(database: Database) {
         },
         async onWillApplyRemoteChanges() {
           release = await acquire();
-          const table = (remote as TableChanges | undefined)?.students;
-          if (!table) return;
-          const incoming = [...table.created, ...table.updated];
-          if (!incoming.length && !table.deleted.length) return;
           const prior = await read();
-          const inbox = new Map(prior.map((row) => [row.id, row]));
-          const candidates = new Set(incoming.map(({ id }) => id));
-          const local = new Map(
-            (await students.query().fetch())
-              .filter(({ id }) => candidates.has(id))
-              .map((row) => [row.id, row._raw]),
-          );
-          for (const cloud of incoming) {
-            const here = local.get(cloud.id);
-            const queued = inbox.get(cloud.id);
-            if (!here || (!queued && here._status !== 'updated' && here._status !== 'created'))
-              continue;
-            const next = compareStudentVersions(here, cloud, queued);
-            if (next) inbox.set(next.id, next);
-            else inbox.delete(cloud.id);
+          const inbox = new Map(prior.map((row) => [keyFor(row.table, row.id), row]));
+          for (const collection of tablesToReview) {
+            const table = (remote as TableChanges | undefined)?.[collection];
+            if (!table) continue;
+            const incoming = [...table.created, ...table.updated];
+            if (incoming.length) {
+              const candidates = new Set(incoming.map(({ id }) => id));
+              const local = new Map(
+                (await database.get(collection).query().fetch())
+                  .filter(({ id }) => candidates.has(id))
+                  .map((row) => [row.id, row._raw]),
+              );
+              for (const cloud of incoming) {
+                const here = local.get(cloud.id);
+                const key = keyFor(collection, cloud.id);
+                const queued = inbox.get(key);
+                if (!here || (!queued && here._status !== 'updated' && here._status !== 'created'))
+                  continue;
+                const next = compareVersions(collection, here, cloud, queued);
+                if (next) inbox.set(key, next);
+                else inbox.delete(key);
+              }
+            }
+            // Tombstone-vs-edit needs an explicit restore-as-new workflow; this
+            // inbox only reconciles fields on a record that still exists.
+            for (const id of table.deleted) inbox.delete(keyFor(collection, id));
           }
-          // The current app archives students rather than deleting them. Do not
-          // keep an obsolete decision if a future compatible server tombstones one.
-          for (const id of table.deleted) inbox.delete(id);
           if (JSON.stringify([...inbox.values()]) !== JSON.stringify(prior))
             await persist([...inbox.values()]);
         },
@@ -168,30 +199,33 @@ export function protectStudentSync(database: Database) {
         async pushChanges(args) {
           const inbox = await read();
           if (!inbox.length) return transport.pushChanges(args);
-          const ids = new Set(inbox.map(({ id }) => id));
-          const tables = args.changes as TableChanges;
-          const student = tables.students;
-          if (!student) return transport.pushChanges(args);
-          const blocked = [
-            ...student.created.filter(({ id }) => ids.has(id)).map(({ id }) => id),
-            ...student.updated.filter(({ id }) => ids.has(id)).map(({ id }) => id),
-            ...student.deleted.filter((id) => ids.has(id)),
-          ];
-          const changes = {
-            ...tables,
-            students: {
-              created: student.created.filter(({ id }) => !ids.has(id)),
-              updated: student.updated.filter(({ id }) => !ids.has(id)),
-              deleted: student.deleted.filter((id) => !ids.has(id)),
-            },
-          };
+          const changes = { ...(args.changes as TableChanges) };
+          const experimentalRejectedIds: Record<string, string[]> = {};
+          for (const collection of tablesToReview) {
+            const table = changes[collection];
+            if (!table) continue;
+            const ids = new Set(
+              inbox.filter((row) => row.table === collection).map(({ id }) => id),
+            );
+            if (!ids.size) continue;
+            experimentalRejectedIds[collection] = [
+              ...table.created.filter(({ id }) => ids.has(id)).map(({ id }) => id),
+              ...table.updated.filter(({ id }) => ids.has(id)).map(({ id }) => id),
+              ...table.deleted.filter((id) => ids.has(id)),
+            ];
+            changes[collection] = {
+              created: table.created.filter(({ id }) => !ids.has(id)),
+              updated: table.updated.filter(({ id }) => !ids.has(id)),
+              deleted: table.deleted.filter((id) => !ids.has(id)),
+            };
+          }
           if (
             Object.values(changes).some(
               (table) => table.created.length || table.updated.length || table.deleted.length,
             )
           )
             await transport.pushChanges({ ...args, changes });
-          return { experimentalRejectedIds: { students: blocked } };
+          return { experimentalRejectedIds };
         },
       }).finally(() => {
         release?.();

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { attendanceOutcomes, type AttendanceInput } from '@tutorflow/validation';
 import { MainButton } from '../auth/auth-controls';
+import { Icon } from '../workspace/icon';
 import { useAppearance } from '../workspace/appearance';
 
 export const outcomeLabels = {
@@ -61,6 +62,16 @@ export function AttendancePanel({
   ];
   return (
     <View className="gap-3 rounded-xl border p-3" style={{ borderColor: palette.border }}>
+      <View className="flex-row items-center gap-2">
+        <Icon name="students" color={palette.accent} size={20} />
+        <Text
+          accessibilityRole="header"
+          className="text-lg font-bold"
+          style={{ color: palette.text }}
+        >
+          Attendance
+        </Text>
+      </View>
       <View className="flex-row flex-wrap gap-2">
         {attendanceOutcomes
           .filter((item) => started || item === 'cancelled')
@@ -70,10 +81,18 @@ export function AttendancePanel({
               accessibilityRole="button"
               accessibilityState={{ selected: status === item }}
               disabled={busy}
-              className="min-h-11 justify-center rounded-lg border px-3"
+              className="min-h-11 flex-row items-center gap-1.5 rounded-full border px-3"
               onPress={() => setStatus(item)}
-              style={{ borderColor: status === item ? palette.accent : palette.border }}
+              style={{
+                borderColor: status === item ? palette.accent : palette.border,
+                backgroundColor: status === item ? palette.accent + '26' : palette.background,
+              }}
             >
+              <Icon
+                name={item === 'completed' ? 'check' : 'due'}
+                color={item === 'completed' ? palette.accent : palette.danger}
+                size={15}
+              />
               <Text style={{ color: palette.text }}>{outcomeLabels[item]}</Text>
             </Pressable>
           ))}

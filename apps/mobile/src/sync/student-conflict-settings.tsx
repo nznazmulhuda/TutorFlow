@@ -80,22 +80,23 @@ export function StudentConflictSettings({ onResolved }: { onResolved: () => void
         className="text-base font-semibold"
         style={{ color: palette.text }}
       >
-        Student sync conflicts
+        Profile sync conflicts
       </Text>
       {!!items.length && (
         <Text style={{ color: palette.secondary }}>
-          These student profiles have different values on this phone and in the cloud. Other records
-          can still sync.
+          These student or guardian profiles have different values on this phone and in the cloud.
+          Other records can still sync.
         </Text>
       )}
       {items.map((item) => (
         <View
-          key={item.id}
+          key={`${item.table}:${item.id}`}
           className="gap-2 rounded-lg border p-3"
           style={{ borderColor: palette.border }}
         >
           <Text className="font-semibold" style={{ color: palette.text }}>
-            {item.student}
+            {item.table === 'guardians' ? 'Guardian: ' : 'Student: '}
+            {item.name}
           </Text>
           {item.differences.map((part) => (
             <View key={part.field}>
@@ -110,7 +111,7 @@ export function StudentConflictSettings({ onResolved }: { onResolved: () => void
               </Text>
             </View>
           ))}
-          {selection?.item.id === item.id ? (
+          {selection?.item.table === item.table && selection.item.id === item.id ? (
             <View className="gap-2">
               <Text style={{ color: palette.text }}>
                 {selection.choice === 'local'

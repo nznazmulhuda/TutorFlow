@@ -247,6 +247,50 @@ test('explicit student conflict choice never blocks an unrelated record or promp
     await runSync(api, online);
     await runSync(api, offline, false, guard);
     assert.deepEqual(await guard.list(), []);
+
+    const guardian = await online.write(() =>
+      online.get('guardians').create((row) => {
+        row._setRaw('full_name', 'Fixture guardian');
+        row._setRaw('phone', '01700000001');
+      }),
+    );
+    await runSync(api, online);
+    await runSync(api, offline, false, guard);
+    const editGuardian = (database, phone) =>
+      database.write(async () =>
+        (await database.get('guardians').find(guardian.id)).update((row) =>
+          row._setRaw('phone', phone),
+        ),
+      );
+    await editGuardian(offline, '01700000002');
+    const independent = await make(offline, 'Independent student during guardian review');
+    await editGuardian(online, '01700000003');
+    await runSync(api, online);
+    await runSync(api, offline, false, guard);
+    const [guardianConflict] = await guard.list();
+    assert.equal(guardianConflict.table, 'guardians');
+    assert.equal(guardianConflict.id, guardian.id);
+    assert.deepEqual(guardianConflict.differences, [
+      { field: 'phone', label: 'Phone', local: '01700000002', cloud: '01700000003' },
+    ]);
+    await runSync(api, online);
+    assert.equal(
+      (await online.get('students').find(independent.id))._getRaw('full_name'),
+      'Independent student during guardian review',
+    );
+    assert.equal((await online.get('guardians').find(guardian.id))._getRaw('phone'), '01700000003');
+    assert.equal(await guard.resolve(guardianConflict, 'cloud'), true);
+    await runSync(api, offline, false, guard);
+    assert.equal(
+      (await offline.get('guardians').find(guardian.id))._getRaw('phone'),
+      '01700000003',
+    );
+    assert.equal(await hasUnsyncedChanges({ database: offline }), false);
+    await editGuardian(online, '01700000004');
+    await editGuardian(offline, '01700000004');
+    await runSync(api, online);
+    await runSync(api, offline, false, guard);
+    assert.deepEqual(await guard.list(), []);
   } finally {
     await api.close();
     await pg.close();

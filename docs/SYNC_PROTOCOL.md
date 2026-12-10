@@ -246,18 +246,18 @@ results distinguish a conflict, an oversized batch, authentication,
 unavailable backend and a blocked dependency without exposing record details.
 Disabled or offline builds do not start a manual cloud request.
 
-### Student profile conflict choice
+### Student and guardian profile conflict choice
 
-Cloud sync compares dirty student fields against the incoming version. Equal
+Cloud sync compares dirty student and guardian profile fields against the incoming version. Equal
 values require no prompt. Differing edits are held in a durable, tutor-local
 conflict inbox before applying the pull. Watermelon still pushes unrelated
 student, guardian and link records; held IDs remain unsynced. More → Cloud
-sync shows the student, field, phone and cloud values, and asks for explicit
+sync shows the student or guardian, field, phone and cloud values, and asks for explicit
 confirmation. Accepting the cloud affects only contested fields. Choosing
 the phone permits the next sync to submit it; a newly changed cloud version
-can re-open the conflict. The current slice covers edits to a student profile
-or archive status, not guardian edits, academic snapshots, external deletion,
-or scheduling/financial conflict resolutions.
+can re-open the conflict. This covers student profile and archive status edits, plus guardian name and
+phone edits. It does not cover relationship edits, academic snapshots,
+external deletion, or scheduling/financial conflict resolution.
 
 For aggregate backlogs above 4 MiB or 750 rows, do not lift the limit blindly
 or split dependent committed data. A future staged upload can reserve a

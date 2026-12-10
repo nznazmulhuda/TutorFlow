@@ -6,13 +6,13 @@ module.exports = {
     extend: {
       colors: {
         flow: {
-          bg: '#061312',
-          raised: '#122724',
-          primary: '#19D9B1',
+          bg: '#041514',
+          raised: '#0D2120',
+          primary: '#12E0B4',
           muted: '#103D35',
-          line: '#1C3530',
-          text: '#F2F8F6',
-          secondary: '#A0B8B2',
+          line: '#1B3633',
+          text: '#F6FAF9',
+          secondary: '#A8BFBA',
           error: '#F88B95',
         },
       },

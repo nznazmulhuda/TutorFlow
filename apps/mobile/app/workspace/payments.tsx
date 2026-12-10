@@ -1,18 +1,18 @@
 import { confirmLocalSave } from '../../src/device/save-feedback';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { createWallClock, studentBillingCsv } from '@tutorflow/validation';
 import { AdvanceForm } from '../../src/billing/advance-form';
 import { AdjustmentForm, adjustmentLabels } from '../../src/billing/adjustment-form';
 import { Card, Choice, taka } from '../../src/billing/controls';
 import { PaymentForm, PlanForm, planNames } from '../../src/billing/forms';
-import { ExpensesPanel } from '../../src/billing/expenses-panel';
 import { PauseForm } from '../../src/billing/pause-form';
 import { downloadLocalFile, Receipt } from '../../src/billing/receipt';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
+import { Icon } from '../../src/workspace/icon';
 import { WorkspacePage } from '../../src/workspace/page';
 
 type Store = Awaited<ReturnType<typeof openStudentStore>>;
@@ -30,10 +30,12 @@ function StudentBilling({
   student,
   store,
   storageIssue,
+  onSaved,
 }: {
   student: LocalStudent;
   store: Store;
   storageIssue: string;
+  onSaved: () => void;
 }) {
   const { profile } = useWorkspace();
   const { palette } = useAppearance();
@@ -81,6 +83,7 @@ function StudentBilling({
   async function refresh(message: string) {
     setForm(undefined);
     setStatus(message);
+    onSaved();
     try {
       const [savedPlans, savedStatement, savedPauses] = await load();
       setPlans(savedPlans);
@@ -415,6 +418,13 @@ export default function PaymentsScreen() {
   const { palette } = useAppearance();
   const [students, setStudents] = useState<LocalStudent[]>([]);
   const [selected, setSelected] = useState('');
+  const [filter, setFilter] = useState<'due' | 'paid' | 'all'>('all');
+  const [balances, setBalances] = useState<Awaited<ReturnType<Store['readOutstandingBalances']>>>(
+    [],
+  );
+  const [paid, setPaid] = useState<Map<string, number>>(new Map());
+  const router = useRouter();
+  const today = createWallClock(profile.timezone).dateAt(Date.now());
   const [store, setStore] = useState<Store>();
   const [issue, setIssue] = useState('');
   useFocusEffect(
@@ -432,6 +442,14 @@ export default function PaymentsScreen() {
             setStore(opened);
             setStudents(rows);
           }
+          const [outstanding, report] = await Promise.all([
+            opened.readOutstandingBalances(today),
+            opened.readMonthlyFinancialReport(today.slice(0, 7)),
+          ]);
+          if (active) {
+            setBalances(outstanding);
+            setPaid(new Map(report.students.map((row) => [row.studentId, row.amountMinor])));
+          }
         })
         .catch((reason: unknown) => {
           if (active)
@@ -441,47 +459,166 @@ export default function PaymentsScreen() {
         active = false;
         remove?.();
       };
-    }, [tutorId]),
+    }, [tutorId, today]),
   );
   const student = students.find((item) => item.id === selected);
+  const byStudent = new Map(balances.map((row) => [row.studentId, row]));
+  const dueCount = balances.filter((row) => !!(row.overdueMinor || row.dueMinor)).length;
+  const filtered = students.filter((item) => {
+    const bill = byStudent.get(item.id);
+    return (
+      filter === 'all' ||
+      (filter === 'due' ? !!(bill?.overdueMinor || bill?.dueMinor) : paid.has(item.id))
+    );
+  });
   return (
-    <WorkspacePage title="Payments">
-      <Text style={{ color: palette.secondary }}>
-        Track tuition invoices and payments on this device. No money is sent from TutorFlow.
-      </Text>
+    <WorkspacePage
+      title={student ? undefined : 'Payments'}
+      transitionKey={student ? student.id : 'payments'}
+      header={
+        student ? (
+          <View className="flex-row items-center gap-2">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to payments"
+              className="h-11 w-11 items-center justify-center"
+              onPress={() => setSelected('')}
+            >
+              <Icon name="back" color={palette.text} />
+            </Pressable>
+            <Text
+              accessibilityRole="header"
+              className="text-2xl font-bold"
+              style={{ color: palette.text }}
+            >
+              Payment details
+            </Text>
+          </View>
+        ) : undefined
+      }
+    >
       {!!issue && (
         <Text accessibilityRole="alert" style={{ color: palette.danger }}>
           {issue}
         </Text>
       )}
-      <Card title="Choose a student">
-        <View className="flex-row flex-wrap gap-2">
-          {students.map((item) => (
-            <Choice
-              key={item.id}
-              title={item.fullName + (item.status === 'archived' ? ' (archived)' : '')}
-              selected={selected === item.id}
-              onPress={() => setSelected(item.id)}
-            />
-          ))}
-        </View>
-        {!students.length && (
-          <Text style={{ color: palette.secondary }}>
-            {store ? 'Add a student before setting up billing.' : 'Loading students…'}
+      {student && store ? (
+        <>
+          <View
+            className="items-center gap-1 rounded-2xl p-5"
+            style={{ backgroundColor: palette.surface }}
+          >
+            <Text className="text-base font-bold" style={{ color: palette.text }}>
+              {student.fullName}
+            </Text>
+            <Text className="text-3xl font-bold tracking-tight" style={{ color: palette.text }}>
+              {taka(byStudent.get(student.id)?.totalMinor ?? 0)}
+            </Text>
+            <Text className="text-xs" style={{ color: palette.secondary }}>
+              Outstanding on issued invoices
+            </Text>
+          </View>
+          <StudentBilling
+            key={student.id}
+            student={student}
+            store={store}
+            storageIssue={issue}
+            onSaved={() => {
+              void Promise.all([
+                store.readOutstandingBalances(today),
+                store.readMonthlyFinancialReport(today.slice(0, 7)),
+              ]).then(
+                ([due, report]) => {
+                  setBalances(due);
+                  setPaid(
+                    new Map(report.students.map((item) => [item.studentId, item.amountMinor])),
+                  );
+                },
+                () => {},
+              );
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <View className="flex-row gap-2">
+            {(['due', 'paid', 'all'] as const).map((mode) => (
+              <Pressable
+                key={mode}
+                accessibilityRole="button"
+                accessibilityState={{ selected: filter === mode }}
+                className="min-h-10 flex-1 items-center justify-center rounded-full"
+                style={{ backgroundColor: filter === mode ? palette.accent : palette.surface }}
+                onPress={() => setFilter(mode)}
+              >
+                <Text
+                  className="capitalize text-sm font-bold"
+                  style={{ color: filter === mode ? palette.background : palette.text }}
+                >
+                  {mode}
+                  {mode === 'due' ? ' (' + dueCount + ')' : ''}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <View className="gap-1.5">
+            {filtered.map((item) => {
+              const amount =
+                filter === 'paid' ? paid.get(item.id) : byStudent.get(item.id)?.totalMinor;
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.fullName}
+                  onPress={() => setSelected(item.id)}
+                  className="min-h-16 flex-row items-center gap-2 rounded-xl px-3.5 py-2 active:opacity-75"
+                  style={{ backgroundColor: palette.surface }}
+                >
+                  <Icon name="wallet" color={palette.accent} size={18} />
+                  <View className="min-w-0 flex-1 gap-1">
+                    <Text className="font-bold" style={{ color: palette.text }}>
+                      {item.fullName}
+                      {item.status === 'archived' ? ' (archived)' : ''}
+                    </Text>
+                    <Text className="text-xs" style={{ color: palette.secondary }}>
+                      {filter === 'paid'
+                        ? 'Received this month'
+                        : amount
+                          ? 'Outstanding'
+                          : 'No issued balance'}
+                    </Text>
+                  </View>
+                  {amount !== undefined && (
+                    <Text className="text-[13px] font-bold" style={{ color: palette.text }}>
+                      {taka(amount)}
+                    </Text>
+                  )}
+                  <Icon name="chevron" color={palette.secondary} size={15} />
+                </Pressable>
+              );
+            })}
+            {!filtered.length && (
+              <Text className="px-2 py-2 text-sm" style={{ color: palette.secondary }}>
+                {store ? 'Nothing to show for this filter.' : 'Loading billing records…'}
+              </Text>
+            )}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.navigate('/workspace/expenses')}
+            className="min-h-12 flex-row items-center gap-3 rounded-xl px-3.5"
+            style={{ backgroundColor: palette.surface }}
+          >
+            <Icon name="chart" color={palette.accent} size={18} />
+            <Text className="flex-1 font-medium" style={{ color: palette.text }}>
+              Expenses
+            </Text>
+            <Icon name="chevron" color={palette.secondary} size={15} />
+          </Pressable>
+          <Text style={{ color: palette.secondary }} className="text-xs">
+            TutorFlow records payments. It does not send or collect money.
           </Text>
-        )}
-      </Card>
-      {student && store && (
-        <StudentBilling key={student.id} student={student} store={store} storageIssue={issue} />
-      )}
-      {store && (
-        <ExpensesPanel
-          today={createWallClock(profile.timezone).dateAt(Date.now())}
-          disabled={!!issue}
-          list={store.listExpenses}
-          append={store.appendExpense}
-          correct={store.correctExpense}
-        />
+        </>
       )}
     </WorkspacePage>
   );

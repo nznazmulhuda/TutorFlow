@@ -1,6 +1,7 @@
-import { Link, Redirect } from 'expo-router';
+import { Link } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Platform, Text, View } from 'react-native';
+import { NativeWelcome } from '../src/auth/welcome';
 import { Button } from '../src/button';
 import { db } from '../src/db';
 import { ProbeEvent } from '../src/db/schema';
@@ -9,7 +10,7 @@ import { probeLabel } from '../src/probe';
 const events = () => db.get<ProbeEvent>('probe_events');
 
 export default function HomeRoute() {
-  return Platform.OS === 'web' ? <CompatibilityScreen /> : <Redirect href="/workspace" />;
+  return Platform.OS === 'web' ? <CompatibilityScreen /> : <NativeWelcome />;
 }
 
 function CompatibilityScreen() {

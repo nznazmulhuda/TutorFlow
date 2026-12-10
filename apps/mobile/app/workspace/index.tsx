@@ -1,17 +1,19 @@
 import { dashboardAgenda, createWallClock, type DashboardClass } from '@tutorflow/validation';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
-import { Card, Choice, taka } from '../../src/billing/controls';
+import { Pressable, Text, View } from 'react-native';
+import { Choice, taka } from '../../src/billing/controls';
 import { openStudentStore } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
 import { formatDashboardDate } from '../../src/workspace/dashboard-date';
+import { Icon, type IconName } from '../../src/workspace/icon';
 import { WorkspacePage } from '../../src/workspace/page';
 
 type Summary = {
   names: Map<string, string>;
   activeStudents: number;
+  incomeMinor: number | null;
   agenda: DashboardClass[];
   balances: Awaited<
     ReturnType<Awaited<ReturnType<typeof openStudentStore>>['dashboardBalances']>
@@ -25,23 +27,71 @@ const statusLabels = {
   cancelled: 'Cancelled',
 };
 
-function Metric({ label, value, detail }: { label: string; value: string; detail: string }) {
+function Metric({
+  label,
+  value,
+  detail,
+  featured,
+}: {
+  label: string;
+  value: string;
+  detail: string;
+  featured?: boolean;
+}) {
   const { palette } = useAppearance();
   return (
     <View
-      className="min-w-36 flex-1 gap-2 rounded-2xl border p-4"
-      style={{ borderColor: palette.border, backgroundColor: palette.surface }}
+      className="min-w-0 flex-1 gap-1 rounded-[14px] p-3.5"
+      style={{
+        backgroundColor: featured ? palette.accent + '23' : palette.surface,
+      }}
     >
-      <Text className="text-sm font-medium" style={{ color: palette.secondary }}>
+      <Text className="text-xs font-medium" style={{ color: palette.secondary }}>
         {label}
       </Text>
-      <Text className="text-2xl font-bold" style={{ color: palette.text }}>
+      <Text
+        selectable
+        className="text-[23px] font-bold tracking-tight"
+        style={{ color: palette.text, fontVariant: ['tabular-nums'] }}
+      >
         {value}
       </Text>
-      <Text className="text-sm" style={{ color: palette.secondary }}>
+      <Text className="text-xs" style={{ color: featured ? palette.accent : palette.secondary }}>
         {detail}
       </Text>
     </View>
+  );
+}
+
+function Shortcut({
+  label,
+  icon,
+  detail,
+  onPress,
+}: {
+  label: string;
+  icon: IconName;
+  detail?: string;
+  onPress: () => void;
+}) {
+  const { palette } = useAppearance();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{ backgroundColor: palette.surface }}
+      className="min-h-[74px] min-w-0 flex-1 items-center justify-center gap-1 rounded-xl px-1 py-2 active:opacity-75"
+    >
+      <Icon name={icon} color={icon === 'due' ? palette.danger : palette.accent} size={22} />
+      <Text className="text-center text-[11px] font-medium" style={{ color: palette.text }}>
+        {label}
+      </Text>
+      {detail !== undefined && (
+        <Text className="text-xs font-bold" style={{ color: palette.text }}>
+          {detail}
+        </Text>
+      )}
+    </Pressable>
   );
 }
 
@@ -82,7 +132,7 @@ export default function WorkspaceHome() {
         unlisten = store.onStorageIssue((issue) => {
           if (active) setMessage(issue);
         });
-        const [students, rules, moves, results, billing] = await Promise.all([
+        const [students, rules, moves, results, billing, incomeMinor] = await Promise.all([
           store.list(),
           store.listSchedules(),
           store.listReplacements(),
@@ -93,6 +143,10 @@ export default function WorkspaceHome() {
               balances: null,
               error: error instanceof Error ? error.message : 'Could not load issued balances.',
             }),
+          ),
+          store.readMonthlyFinancialReport(today.slice(0, 7)).then(
+            (report) => report.incomeMinor,
+            () => null,
           ),
         ]);
         if (!active) return;
@@ -107,6 +161,7 @@ export default function WorkspaceHome() {
         setSummary({
           names: new Map(students.map((student) => [student.id, student.fullName])),
           activeStudents: activeIds.size,
+          incomeMinor,
           agenda,
           balances: billing.balances,
         });
@@ -125,14 +180,75 @@ export default function WorkspaceHome() {
   );
 
   const classes = summary?.agenda.filter((row) => row.status !== 'cancelled').length ?? 0;
-  const needResult = summary?.agenda.filter((row) => row.status === 'awaiting-result').length ?? 0;
+  const initials = profile.displayName
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
+  const timeOfDay = timeFormatter
+    ?.formatToParts(new Date())
+    .find((part) => part.type === 'dayPeriod')
+    ?.value.toLowerCase();
+  const greeting = timeOfDay === 'am' ? 'Good morning,' : 'Welcome back,';
 
   return (
-    <WorkspacePage title={`Welcome, ${profile.displayName}`}>
-      <Text style={{ color: palette.secondary }}>
-        {dateLabel ? dateLabel + ' · ' : ''}
-        {timezone}
-      </Text>
+    <WorkspacePage
+      floating={
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Add a weekly class"
+          className="h-14 w-14 items-center justify-center rounded-full active:opacity-75"
+          style={{ backgroundColor: palette.accent }}
+          onPress={() =>
+            router.navigate({ pathname: '/workspace/schedule', params: { compose: '1' } })
+          }
+        >
+          <Icon name="plus" color={palette.background} size={24} />
+        </Pressable>
+      }
+      header={
+        <View className="gap-1">
+          <View className="flex-row items-center justify-between gap-2">
+            <View className="flex-1">
+              <Text style={{ color: palette.secondary }} className="text-[15px]">
+                {greeting}
+              </Text>
+              <Text
+                accessibilityRole="header"
+                style={{ color: palette.text }}
+                className="text-[25px] font-bold tracking-tight"
+              >
+                {profile.displayName}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Notifications"
+              onPress={() => router.navigate('/workspace/notifications')}
+              className="h-12 w-11 items-center justify-center"
+            >
+              <Icon name="bell" color={palette.text} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Profile settings"
+              onPress={() => router.navigate('/workspace/more')}
+              className="h-11 w-11 items-center justify-center rounded-full"
+              style={{ backgroundColor: palette.accent + '32' }}
+            >
+              <Text className="text-sm font-bold" style={{ color: palette.accent }}>
+                {initials}
+              </Text>
+            </Pressable>
+          </View>
+          <Text className="text-xs" style={{ color: palette.secondary }}>
+            {dateLabel || timezone}
+          </Text>
+        </View>
+      }
+    >
       {!!message && (
         <View className="gap-2">
           <Text accessibilityRole="alert" style={{ color: palette.danger }}>
@@ -146,77 +262,107 @@ export default function WorkspaceHome() {
           {billingIssue}
         </Text>
       )}
-      <View className="flex-row flex-wrap gap-3">
+      <View className="flex-row gap-2.5">
         <Metric
-          label="Today’s classes"
-          value={summary ? String(classes) : '—'}
-          detail={
-            summary
-              ? needResult
-                ? String(needResult) + ' need a result'
-                : 'Excludes cancellations'
-              : 'From your saved routine'
-          }
+          featured
+          label="This month"
+          value={summary?.incomeMinor == null ? '—' : taka(summary.incomeMinor)}
+          detail="Payments received"
         />
         <Metric
-          label="Active students"
-          value={summary ? String(summary.activeStudents) : '—'}
-          detail="In this workspace"
-        />
-        <Metric
-          label="Outstanding invoices"
+          label="Pending"
           value={summary?.balances ? taka(summary.balances.outstandingMinor) : '—'}
           detail={
-            summary?.balances
-              ? taka(summary.balances.overdueMinor) + ' overdue'
-              : 'Issued invoices only'
+            summary?.balances ? taka(summary.balances.overdueMinor) + ' overdue' : 'Issued invoices'
           }
         />
       </View>
-      <Card title="Today’s agenda">
-        {!summary ? (
-          <Text style={{ color: palette.secondary }}>
-            {message ? 'Agenda unavailable.' : 'Loading the agenda…'}
+      <View className="flex-row gap-2">
+        <Shortcut
+          label="Students"
+          icon="students"
+          detail={summary ? String(summary.activeStudents) : '—'}
+          onPress={() => router.navigate('/workspace/students')}
+        />
+        <Shortcut
+          label="Classes"
+          icon="calendar"
+          detail={summary ? String(classes) : '—'}
+          onPress={() => router.navigate('/workspace/schedule')}
+        />
+        <Shortcut label="Due" icon="due" onPress={() => router.navigate('/workspace/payments')} />
+        <Shortcut
+          label="Income"
+          icon="chart"
+          onPress={() => router.navigate('/workspace/finance-report')}
+        />
+      </View>
+      <View className="gap-2">
+        <View className="flex-row items-center justify-between">
+          <Text
+            accessibilityRole="header"
+            className="text-lg font-bold"
+            style={{ color: palette.text }}
+          >
+            Today's classes
           </Text>
-        ) : !summary.agenda.length ? (
-          <Text style={{ color: palette.secondary }}>No classes are scheduled for today.</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="See all classes"
+            onPress={() => router.navigate('/workspace/schedule')}
+            className="min-h-11 justify-center"
+          >
+            <Text className="text-sm font-bold" style={{ color: palette.accent }}>
+              See all
+            </Text>
+          </Pressable>
+        </View>
+        {!summary || !summary.agenda.length ? (
+          <View className="rounded-xl p-4" style={{ backgroundColor: palette.surface }}>
+            <Text style={{ color: palette.secondary }}>
+              {!summary
+                ? message
+                  ? 'Agenda unavailable.'
+                  : 'Loading your class schedule…'
+                : 'No classes are scheduled for today.'}
+            </Text>
+          </View>
         ) : (
           summary.agenda.map((row) => (
             <View
               key={row.key}
-              className="flex-row flex-wrap items-center justify-between gap-2 border-t pt-3"
-              style={{ borderColor: palette.border }}
+              className="flex-row items-center gap-2.5 rounded-xl p-3"
+              style={{ backgroundColor: palette.surface }}
             >
-              <View className="min-w-36 flex-1 gap-1">
-                <Text className="font-semibold" style={{ color: palette.text }}>
-                  {row.title}
+              <Text
+                className="w-[76px] text-xs font-bold"
+                style={{ color: palette.text, fontVariant: ['tabular-nums'] }}
+              >
+                {timeFormatter?.format(row.startsAt) ?? '—'}
+              </Text>
+              <View className="min-w-0 flex-1 gap-1">
+                <Text className="font-bold" style={{ color: palette.text }}>
+                  {summary.names.get(row.studentId) ?? 'Student'}
                 </Text>
-                <Text style={{ color: palette.secondary }}>
-                  {summary.names.get(row.studentId) ?? 'Student'} ·{' '}
-                  {timeFormatter?.format(row.startsAt) ?? 'Time unavailable'}
+                <Text className="text-xs" style={{ color: palette.secondary }}>
+                  {row.title} · {statusLabels[row.status]}
+                  {row.replacement
+                    ? ' · ' + (row.replacement === 'makeup' ? 'Makeup' : 'Rescheduled')
+                    : ''}
                 </Text>
               </View>
-              <Text
-                style={{
-                  color:
-                    row.status === 'completed' || row.status === 'awaiting-result'
-                      ? palette.accent
-                      : palette.secondary,
-                }}
-              >
-                {statusLabels[row.status]}
-                {row.replacement
-                  ? ' · ' + (row.replacement === 'makeup' ? 'Makeup' : 'Rescheduled')
-                  : ''}
-              </Text>
+              {row.status === 'completed' && (
+                <View
+                  className="h-6 w-6 items-center justify-center rounded-full"
+                  style={{ backgroundColor: palette.accent + '25' }}
+                >
+                  <Icon name="check" color={palette.accent} size={14} />
+                </View>
+              )}
             </View>
           ))
         )}
-        <View className="flex-row flex-wrap gap-2">
-          <Choice title="Open schedule" onPress={() => router.push('/workspace/schedule')} />
-          <Choice title="Open payments" onPress={() => router.push('/workspace/payments')} />
-        </View>
-      </Card>
+      </View>
     </WorkspacePage>
   );
 }

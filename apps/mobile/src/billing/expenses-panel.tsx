@@ -1,7 +1,8 @@
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { Icon } from '../workspace/icon';
 import {
   decimalBdt,
   expenseCategories,
@@ -37,7 +38,8 @@ export function ExpensesPanel({
   const { palette } = useAppearance();
   const [events, setEvents] = useState<ExpenseEvent[]>([]);
   const [ready, setReady] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
+  const [month, setMonth] = useState(today.slice(0, 7));
   const [form, setForm] = useState<{ id: string; expenseId?: string; correcting?: boolean }>();
   const [on, setDate] = useState(today);
   const [category, setCategory] = useState<(typeof expenseCategories)[number]>('travel');
@@ -67,7 +69,32 @@ export function ExpensesPanel({
       };
     }, [list]),
   );
-  const { totalMinor, reversed } = expenseTotals(events, today.slice(0, 7));
+  const { totalMinor, reversed } = expenseTotals(events, month);
+  const period = new Date(month + '-01T12:00:00Z');
+  const periodName = new Intl.DateTimeFormat('en', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(period);
+  const matching = events.filter((event) => event.on.startsWith(month + '-'));
+  const categoryTotals = expenseCategories.map((category) => ({
+    category,
+    amount: matching.reduce(
+      (sum, event) =>
+        event.kind === 'expense' && event.category === category && !reversed.has(event.id)
+          ? sum + event.amountMinor
+          : sum,
+      0,
+    ),
+  }));
+  const peak = Math.max(1, ...categoryTotals.map((item) => item.amount));
+  function changeMonth(step: number) {
+    setMonth(
+      new Date(Date.UTC(period.getUTCFullYear(), period.getUTCMonth() + step, 1))
+        .toISOString()
+        .slice(0, 7),
+    );
+  }
 
   function begin(expenseId?: string, original?: Extract<ExpenseEvent, { kind: 'expense' }>) {
     setMessage('');
@@ -114,6 +141,7 @@ export function ExpensesPanel({
             : 'Expense recorded.',
       );
       setEvents(await list());
+      setMonth(on.slice(0, 7));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not save this expense.');
     } finally {
@@ -124,13 +152,59 @@ export function ExpensesPanel({
 
   return (
     <Card title="Tutor expenses">
-      <Text style={{ color: palette.text }}>
-        {ready
-          ? 'This month: ' + taka(totalMinor)
-          : error
-            ? 'Expenses unavailable.'
-            : 'Loading expenses…'}
-      </Text>
+      <View
+        className="flex-row items-center justify-between rounded-xl px-1"
+        style={{ backgroundColor: palette.background }}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Previous expense month"
+          onPress={() => changeMonth(-1)}
+          className="h-11 w-11 items-center justify-center"
+        >
+          <View style={{ transform: [{ rotate: '180deg' }] }}>
+            <Icon name="chevron" color={palette.accent} size={16} />
+          </View>
+        </Pressable>
+        <Text className="font-bold" style={{ color: palette.text }}>
+          {periodName}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Next expense month"
+          onPress={() => changeMonth(1)}
+          className="h-11 w-11 items-center justify-center"
+        >
+          <Icon name="chevron" color={palette.accent} size={16} />
+        </Pressable>
+      </View>
+      <View
+        className="flex-row items-center justify-between gap-3 rounded-xl p-3"
+        style={{ backgroundColor: palette.accent + '21' }}
+      >
+        <View className="min-w-0 flex-1 gap-1">
+          <Text className="text-xs" style={{ color: palette.secondary }}>
+            Total expenses
+          </Text>
+          <Text className="text-2xl font-bold" style={{ color: palette.text }}>
+            {ready ? taka(totalMinor) : error ? 'Unavailable' : 'Loading…'}
+          </Text>
+        </View>
+        <View className="h-10 flex-row items-end gap-1.5">
+          {categoryTotals.map(({ category, amount }) => (
+            <View
+              key={category}
+              accessible
+              accessibilityLabel={labels[category] + ': ' + taka(amount)}
+              className="w-2.5 rounded-t"
+              style={{
+                height: amount ? Math.max(4, (36 * amount) / peak) : 2,
+                backgroundColor: amount ? palette.accent : palette.border,
+              }}
+            />
+          ))}
+        </View>
+      </View>
       <View className="flex-row flex-wrap gap-2">
         <Choice
           title="Record expense"
@@ -224,11 +298,11 @@ export function ExpensesPanel({
           <Choice title="Cancel" disabled={busy} onPress={() => setForm(undefined)} />
         </View>
       )}
-      {expanded && !events.length && (
+      {expanded && ready && !matching.length && (
         <Text style={{ color: palette.secondary }}>No expenses recorded.</Text>
       )}
       {expanded &&
-        events.map((event) => (
+        matching.map((event) => (
           <View
             key={event.id}
             className="gap-2 border-t pt-2"

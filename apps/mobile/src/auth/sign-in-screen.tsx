@@ -2,6 +2,7 @@ import { FirebaseError } from 'firebase/app';
 import type { User } from 'firebase/auth';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Icon } from '../workspace/icon';
 import { openAppAuth } from './session';
 import { fieldClass, MainButton, TextAction } from './auth-controls';
 import { TutorProfileScreen } from './tutor-profile-screen';
@@ -12,7 +13,7 @@ type Session = ReturnType<typeof openAppAuth>;
 const copy: Record<Mode, { title: string; description: string; action: string }> = {
   'sign-in': {
     title: 'Sign in',
-    description: 'Welcome back. Continue to your tutoring workspace.',
+    description: 'Welcome back! Continue to your account.',
     action: 'Sign in',
   },
   register: {
@@ -57,6 +58,7 @@ export function SignInScreen() {
   const [mode, setMode] = useState<Mode>('sign-in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
@@ -126,17 +128,21 @@ export function SignInScreen() {
   return (
     <ScrollView
       className="flex-1 bg-flow-bg"
-      contentContainerClassName="grow justify-center px-5 py-12"
+      contentContainerClassName="grow justify-center px-6 py-12"
+      keyboardShouldPersistTaps="handled"
     >
       <View className="w-full max-w-md self-center">
-        <Text className="mb-10 text-3xl font-bold tracking-tight text-flow-text">TutorFlow</Text>
+        <View className="mb-10 flex-row items-center justify-center gap-2">
+          <Icon name="cap" color="#12E0B4" size={30} />
+          <Text className="text-[26px] font-bold tracking-tight text-flow-text">TutorFlow</Text>
+        </View>
         <Text
           accessibilityRole="header"
-          className="text-3xl font-bold tracking-tight text-flow-text"
+          className="text-[25px] font-bold tracking-tight text-flow-text"
         >
           {user ? 'Verify your email' : title}
         </Text>
-        <Text className="mb-7 mt-2 text-base leading-6 text-flow-secondary">
+        <Text className="mb-5 mt-1 text-sm leading-5 text-flow-secondary">
           {user
             ? 'Send a verification link to your account email, then come back here to continue.'
             : description}
@@ -165,20 +171,32 @@ export function SignInScreen() {
               editable={!busy}
               onChangeText={setEmail}
               value={email}
+              placeholder="you@example.com"
+              placeholderTextColor="#A8BFBA"
               className={fieldClass}
             />
             {mode !== 'reset' && (
               <>
                 <Text className="mt-2 text-sm font-semibold text-flow-text">Password</Text>
-                <TextInput
-                  accessibilityLabel="Password"
-                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                  onChangeText={setPassword}
-                  value={password}
-                  editable={!busy}
-                  secureTextEntry
-                  className={fieldClass}
-                />
+                <View className="relative">
+                  <TextInput
+                    accessibilityLabel="Password"
+                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                    onChangeText={setPassword}
+                    value={password}
+                    editable={!busy}
+                    secureTextEntry={!showPassword}
+                    className={fieldClass + ' pr-12'}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                    onPress={() => setShowPassword((value) => !value)}
+                    className="absolute right-0 top-0 h-12 w-12 items-center justify-center"
+                  >
+                    <Icon name={showPassword ? 'eye-off' : 'eye'} color="#F6FAF9" size={19} />
+                  </Pressable>
+                </View>
               </>
             )}
             {mode === 'sign-in' && (

@@ -1,6 +1,9 @@
 import { Redirect, Tabs, type ErrorBoundaryProps } from 'expo-router';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Text, View, type ColorValue } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Icon, type IconName } from '../../src/workspace/icon';
 import { WorkspaceLock } from '../../src/device/workspace-lock';
 import {
   AcademicSyncSession,
@@ -12,34 +15,60 @@ import { MainButton } from '../../src/auth/auth-controls';
 import { WorkspaceContext, useWorkspaceAccess } from '../../src/workspace/access';
 import { useAppearance, WorkspaceAppearance } from '../../src/workspace/appearance';
 
+const tabIcon =
+  (name: IconName) =>
+  ({ color, focused }: { color: ColorValue; focused: boolean }) => (
+    <View
+      className="h-7 w-12 items-center justify-center rounded-full"
+      style={{
+        backgroundColor: focused && typeof color === 'string' ? color + '24' : 'transparent',
+      }}
+    >
+      <Icon name={name} size={19} color={color} />
+    </View>
+  );
+
 function WorkspaceTabs() {
   const { palette } = useAppearance();
+  const { bottom } = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
+        animation: reducedMotion ? 'none' : 'fade',
         sceneStyle: { backgroundColor: palette.background },
         tabBarStyle: {
-          height: 60,
+          height: 56 + bottom,
+          paddingTop: 5,
+          paddingBottom: Math.max(bottom, 5),
           borderTopColor: palette.border,
-          backgroundColor: palette.surface,
+          backgroundColor: palette.background,
         },
         tabBarActiveTintColor: palette.accent,
         tabBarInactiveTintColor: palette.secondary,
-        tabBarLabelStyle: { fontSize: 14, fontWeight: '600' },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
         tabBarShowLabel: true,
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: () => null }} />
-      <Tabs.Screen name="students" options={{ title: 'Students', tabBarIcon: () => null }} />
-      <Tabs.Screen name="schedule" options={{ title: 'Schedule', tabBarIcon: () => null }} />
-      <Tabs.Screen name="payments" options={{ title: 'Payments', tabBarIcon: () => null }} />
+      <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: tabIcon('home') }} />
+      <Tabs.Screen
+        name="students"
+        options={{ title: 'Students', tabBarIcon: tabIcon('students') }}
+      />
+      <Tabs.Screen
+        name="schedule"
+        options={{ title: 'Schedule', tabBarIcon: tabIcon('calendar') }}
+      />
+      <Tabs.Screen name="payments" options={{ title: 'Payments', tabBarIcon: tabIcon('wallet') }} />
       <Tabs.Screen name="homework" options={{ href: null }} />
       <Tabs.Screen name="syllabus" options={{ href: null }} />
       <Tabs.Screen name="exams" options={{ href: null }} />
       <Tabs.Screen name="progress" options={{ href: null }} />
       <Tabs.Screen name="finance-report" options={{ href: null }} />
-      <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: () => null }} />
+      <Tabs.Screen name="notifications" options={{ href: null }} />
+      <Tabs.Screen name="expenses" options={{ href: null }} />
+      <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: tabIcon('more') }} />
     </Tabs>
   );
 }

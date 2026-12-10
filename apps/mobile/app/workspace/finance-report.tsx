@@ -30,8 +30,10 @@ export default function FinanceReportScreen() {
     names: Map<string, string>;
     outstanding: ReturnType<typeof outstandingByStudent>;
     today: string;
+    trend: { month: string; income: number; expense: number }[];
   }>();
   const [error, setError] = useState('');
+  const [metric, setMetric] = useState<'income' | 'expense' | 'students'>('income');
   const card = { borderColor: palette.border, backgroundColor: palette.surface };
   const money = (minor: number) =>
     new Intl.NumberFormat('en', { style: 'currency', currency: profile.currency }).format(
@@ -46,16 +48,30 @@ export default function FinanceReportScreen() {
         try {
           const store = await openStudentStore(tutorId);
           const today = createWallClock(profile.timezone).dateAt(Date.now());
+          const anchor = new Date(request.month + '-01T12:00:00Z');
+          const months = Array.from({ length: 6 }, (_, i) =>
+            new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() - 5 + i, 1))
+              .toISOString()
+              .slice(0, 7),
+          );
           const [report, students, outstanding] = await Promise.all([
             store.readMonthlyFinancialReport(request.month),
             store.list(),
             store.readOutstandingBalances(today),
           ]);
+          const trend = [];
+          for (const month of months) {
+            if (!active) return;
+            const row =
+              month === request.month ? report : await store.readMonthlyFinancialReport(month);
+            trend.push({ month, income: row.incomeMinor, expense: row.expenseMinor });
+          }
           if (active)
             setResult({
               month: request.month,
               report,
               today,
+              trend,
               outstanding,
               names: new Map(students.map((student) => [student.id, student.fullName])),
             });
@@ -75,8 +91,16 @@ export default function FinanceReportScreen() {
         ['Net received', result.report.netMinor],
       ] as const)
     : [];
+  const trend =
+    metric === 'students'
+      ? []
+      : (result?.trend.map((point) => ({
+          ...point,
+          value: point[metric],
+        })) ?? []);
+  const peak = Math.max(1, ...trend.map((point) => point.value));
   return (
-    <WorkspacePage title="Monthly finances">
+    <WorkspacePage title="Reports & analytics">
       <Text style={{ color: palette.secondary }}>
         Totals use recorded payment and expense dates. Corrections remove the original entry;
         invoice adjustments and advance allocations don’t move money.
@@ -120,6 +144,75 @@ export default function FinanceReportScreen() {
       ) : null}
       {result && (
         <>
+          <View className="flex-row gap-2">
+            {(['income', 'expense', 'students'] as const).map((mode) => (
+              <Pressable
+                key={mode}
+                accessibilityRole="button"
+                accessibilityState={{ selected: metric === mode }}
+                className="min-h-10 flex-1 items-center justify-center rounded-full"
+                onPress={() => setMetric(mode)}
+                style={{ backgroundColor: metric === mode ? palette.accent : palette.surface }}
+              >
+                <Text
+                  className="capitalize text-sm font-bold"
+                  style={{ color: metric === mode ? palette.background : palette.text }}
+                >
+                  {mode}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {metric !== 'students' ? (
+            <View className="gap-2 rounded-xl p-4" style={{ backgroundColor: palette.surface }}>
+              <Text className="font-bold" style={{ color: palette.text }}>
+                {metric === 'income' ? 'Payments received' : 'Expenses recorded'}
+              </Text>
+              <View className="h-[128px] flex-row items-end gap-2.5">
+                {trend.map((point) => (
+                  <View
+                    key={point.month}
+                    className="min-w-0 flex-1 items-center gap-2"
+                    accessible
+                    accessibilityLabel={point.month + ', ' + money(point.value)}
+                  >
+                    <View
+                      className="w-full max-w-[28px] rounded-t"
+                      style={{
+                        height: point.value > 0 ? Math.max(5, (95 * point.value) / peak) : 2,
+                        backgroundColor: point.value > 0 ? palette.accent : palette.border,
+                      }}
+                    />
+                    <Text className="text-[11px]" style={{ color: palette.secondary }}>
+                      {new Intl.DateTimeFormat('en', { month: 'short', timeZone: 'UTC' }).format(
+                        new Date(point.month + '-01T12:00:00Z'),
+                      )}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+              <Text className="text-xs" style={{ color: palette.secondary }}>
+                Six months · {result.month}
+              </Text>
+            </View>
+          ) : (
+            <View className="gap-2 rounded-xl p-4" style={{ backgroundColor: palette.surface }}>
+              <Text className="font-bold" style={{ color: palette.text }}>
+                Payments by student
+              </Text>
+              {result.report.students.length ? (
+                result.report.students.map((item) => (
+                  <Text key={item.studentId} style={{ color: palette.secondary }}>
+                    {result.names.get(item.studentId) ?? 'Former student'} ·{' '}
+                    {money(item.amountMinor)}
+                  </Text>
+                ))
+              ) : (
+                <Text style={{ color: palette.secondary }}>No payments in this month.</Text>
+              )}
+            </View>
+          )}
+
           <Text
             accessibilityRole="header"
             className="text-lg font-semibold"
