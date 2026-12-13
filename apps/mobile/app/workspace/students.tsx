@@ -88,7 +88,7 @@ export default function StudentsScreen() {
   const [form, setForm] = useState<{ id?: string; draft: Draft }>();
   const [guardianStudent, setGuardianStudent] = useState<LocalStudent>();
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'all' | 'active' | 'paused' | 'archived'>('all');
+  const [filter, setFilter] = useState<'all' | LocalStudent['status']>('all');
   const [selectedId, setSelectedId] = useState('');
   const selected = rows.find((row) => row.id === selectedId);
   const archived = filter === 'archived';
@@ -320,6 +320,50 @@ export default function StudentsScreen() {
                 </Pressable>
               )}
             </View>
+            {selected.status !== 'archived' && (
+              <View className="gap-2">
+                <View
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel="Student status"
+                  className="flex-row flex-wrap gap-2"
+                >
+                  {(['active', 'paused', 'discontinued'] as const).map((status) => {
+                    const isChosen = selected.status === status;
+                    return (
+                      <Pressable
+                        key={status}
+                        accessibilityRole="radio"
+                        accessibilityLabel={status[0].toUpperCase() + status.slice(1)}
+                        aria-checked={isChosen}
+                        accessibilityState={{ checked: isChosen, disabled: busy }}
+                        disabled={busy || !!storageIssue}
+                        onPress={() =>
+                          void run((database) => database.setStatus(selected.id, status))
+                        }
+                        className="min-h-11 justify-center rounded-full border px-4"
+                        style={{
+                          borderColor: isChosen ? palette.accent : palette.border,
+                          backgroundColor: palette.surface,
+                        }}
+                      >
+                        <Text
+                          className="text-sm font-semibold capitalize"
+                          style={{ color: isChosen ? palette.accent : palette.text }}
+                        >
+                          {status}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {selected.status !== 'active' && (
+                  <Text className="text-xs" style={{ color: palette.secondary }}>
+                    Home and reminders skip this student’s upcoming classes. Billing is not changed.
+                    Check this student in Payments.
+                  </Text>
+                )}
+              </View>
+            )}
             <Text className="text-base font-bold" style={{ color: palette.accent }}>
               Overview
             </Text>
@@ -384,7 +428,7 @@ export default function StudentsScreen() {
               />
             </View>
             <View className="flex-row flex-wrap gap-2">
-              {(['all', 'active', 'paused', 'archived'] as const).map((mode) => {
+              {(['all', 'active', 'paused', 'discontinued', 'archived'] as const).map((mode) => {
                 const isChosen = filter === mode;
                 const count = rows.filter((row) =>
                   mode === 'all' ? row.status !== 'archived' : row.status === mode,

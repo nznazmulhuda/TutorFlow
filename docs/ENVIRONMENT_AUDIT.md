@@ -54,3 +54,9 @@ Native SQLite, background execution, notifications, cloud credentials and deploy
 **Final local readiness: READY WITH LIMITATIONS.** Native and authenticated cloud checks are open, so Milestone 0 is partial. First unblock the EAS sign-in for an authorized development build; verify free-tier eligibility before initiating anything billable. Do not advance to the full app while the native WatermelonDB gate remains unresolved.
 
 Current Expo state: authenticated as nazmulhudanahid; Free-plan quota confirmed and one Android compatibility build submitted. The earlier unauthenticated finding is retained above as the initial audit.
+
+## 13 December: Windows PC
+
+The sections above describe the earlier Ubuntu PC. This checkout is on Windows 11 with Node 22.22.0 (the project pins 24.x), Git 2.54, Python 3.14 and installed Chrome. The folder has no `.git` directory, so history and branch state could not be checked. pnpm was not on PATH and Corepack 0.34.0 could not start pnpm 12.15.0; it was run from a temporary folder outside the project. Dependencies installed from the unchanged lockfile. No system software was changed.
+
+The Playwright configs call `python3` and the profile script needs `sh`. Run from Git Bash with a `python3` command available.

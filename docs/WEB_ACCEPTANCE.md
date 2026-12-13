@@ -6,6 +6,8 @@
 - The local `pnpm test` run passed 82 tests: 52 validation, 19 API, 9 mobile unit, and 2 synchronization checks. The interrupted-push sync test intentionally retries the same record; WatermelonDB logs its reconciliation diagnostic, then the duplicate/rollback assertions pass.
 - The core routes have responded in Expo Web smoke checks. An HTTP 200 is not a signed-in interaction pass.
 
+On 13 December, lint, typecheck, 126 tests from `pnpm test` (56 validation, 41 API, 22 mobile, 7 sync), 3 persistence tests and both synthetic signed-in variants passed.
+
 ## Before promoting development to production
 
 Use a disposable browser profile or the isolated synthetic Playwright fixture. Use invented names, dates, and amounts. Never put sample entries in the real tutor's browser profile or enable cloud sync for these checks.
@@ -22,4 +24,4 @@ Use a disposable browser profile or the isolated synthetic Playwright fixture. U
 
 ## Scope boundaries
 
-Signed-in browser acceptance is pending. Broader device, real Firebase/Neon, native notification/biometric, Android build, and production release verification are separate steps. Academic and finance records are currently browser-local. The local student/guardian sync proof does not establish cross-device sync for other collections. Keep changes on local `dev` until push is explicitly authorized.
+Signed-in browser acceptance is pending beyond the synthetic fixture, which covers profile setup, student and guardian records, student status, reload, offline reopen, sign-out and account separation. It does not cover schedules, payments, expenses, reports or academics. Broader device, real Firebase/Neon, native notification/biometric, Android build, and production release verification are separate steps. Academic and finance records are currently browser-local. The local student/guardian sync proof does not establish cross-device sync for other collections. Keep changes on local `dev` until push is explicitly authorized.

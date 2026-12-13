@@ -38,28 +38,30 @@ export function WorkspacePage({
         <Animated.View
           key={transitionKey}
           entering={transitionKey && !reducedMotion ? FadeIn.duration(170) : undefined}
-          className="w-full max-w-3xl gap-4 self-center"
         >
-          {header ??
-            (title && (
+          {/* NativeWind classes are not applied to Animated.View on web. */}
+          <View className="w-full max-w-3xl gap-4 self-center">
+            {header ??
+              (title && (
+                <Text
+                  accessibilityRole="header"
+                  style={{ color: palette.text }}
+                  className="text-[26px] font-bold tracking-tight"
+                >
+                  {title}
+                </Text>
+              ))}
+            {offline && (
               <Text
-                accessibilityRole="header"
-                style={{ color: palette.text }}
-                className="text-[26px] font-bold tracking-tight"
+                accessibilityLiveRegion="polite"
+                style={{ color: palette.secondary }}
+                className="text-sm"
               >
-                {title}
+                Offline view. Changes stay on this device.
               </Text>
-            ))}
-          {offline && (
-            <Text
-              accessibilityLiveRegion="polite"
-              style={{ color: palette.secondary }}
-              className="text-sm"
-            >
-              Offline view. Changes stay on this device.
-            </Text>
-          )}
-          {children}
+            )}
+            {children}
+          </View>
         </Animated.View>
       </ScrollView>
       {floating && <View className="absolute bottom-4 right-5">{floating}</View>}

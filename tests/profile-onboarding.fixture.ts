@@ -23,6 +23,7 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   let cloudOffline = false;
   let offlineProfileCalls = 0;
   const syncFixture = process.env.TUTORFLOW_SYNC_FIXTURE === '1';
+  let syncPulls = 0;
   let syncPushes = 0;
   let syncFailures = 0;
   const empty = () => ({ created: [], updated: [], deleted: [] });
@@ -96,6 +97,7 @@ test('verified tutor saves their profile and sees it again after reloading', asy
         }
         return route.fulfill({ status: 204, headers: cors });
       }
+      syncPulls++;
       return route.fulfill({
         headers: cors,
         json: {
@@ -154,17 +156,26 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   expect(saves).toBe(1);
   expect(outbound).toEqual([]);
   await page.getByRole('link', { name: 'Open workspace' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome, Fixture Tutor' })).toBeVisible();
+  await expect(page).toHaveURL(/\/workspace$/);
+  await expect(page.getByRole('heading', { name: 'Fixture Tutor' })).toBeVisible();
 
   await page.getByRole('tab', { name: 'Students' }).click();
   await expect(page.getByText('No students yet.')).toBeVisible();
-  if (syncFixture) await expect(page.getByText('Sync completed.')).toBeVisible();
+  // The list reports only in-progress and failed syncs; a finished sync shows nothing.
+  const syncFailed = page.getByText('Could not sync. Local changes are kept.');
+  if (syncFixture) {
+    // Fails fast if the bundle was built with sync turned off.
+    await expect.poll(() => syncPulls).toBeGreaterThanOrEqual(1);
+    await expect(syncFailed).toHaveCount(0);
+  }
   await page.context().setOffline(true);
   await page.getByRole('button', { name: 'Add student' }).click();
   await page.getByRole('textbox', { name: 'Full name' }).fill('Synthetic Student');
   await page.getByRole('textbox', { name: 'Phone' }).fill('01700 123456');
   await page.getByRole('textbox', { name: 'Monthly fee (BDT)' }).fill('2500.25');
   await page.getByRole('button', { name: 'Save student' }).click();
+  // A new student returns to the list; details open from their row.
+  await page.getByRole('button', { name: 'Open Synthetic Student' }).click();
   await expect(page.getByRole('heading', { name: 'Synthetic Student' })).toBeVisible();
   await page.getByRole('button', { name: 'Edit Synthetic Student' }).click();
   await expect(page.getByRole('textbox', { name: 'Monthly fee (BDT)' })).toHaveValue('2500.25');
@@ -172,7 +183,7 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   await page.getByRole('button', { name: 'Save student' }).click();
   await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
 
-  async function archivedOnDisk(status: string) {
+  async function studentOnDisk(status: string) {
     await expect
       .poll(() =>
         page.evaluate(async (expected) => {
@@ -212,29 +223,37 @@ test('verified tutor saves their profile and sees it again after reloading', asy
       )
       .toBe(true);
   }
-  await archivedOnDisk('active');
+  await studentOnDisk('active');
   await page.getByRole('button', { name: 'Archive Renamed Student' }).click();
   await expect(page.getByText('No students yet.')).toBeVisible();
-  await archivedOnDisk('archived');
+  await studentOnDisk('archived');
   await page.context().setOffline(false);
   if (syncFixture) {
     await expect.poll(() => syncFailures).toBe(1);
     await expect.poll(() => syncPushes).toBeGreaterThanOrEqual(2);
-    await expect(page.getByText('Sync completed.')).toBeVisible();
+    await expect(syncFailed).toHaveCount(0);
   }
   await page.reload();
-  await page.getByRole('button', { name: 'Show archived students' }).click();
-  await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
+  const studentRow = page.getByRole('button', { name: 'Open Renamed Student' });
+  const openStudent = async () => {
+    await studentRow.click();
+    await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
+  };
+  await expect(studentRow).toHaveCount(0);
+  await page.getByRole('button', { name: /^archived \(1\)$/i }).click();
+  await openStudent();
   await page.getByRole('button', { name: 'Restore Renamed Student' }).click();
-  await archivedOnDisk('active');
-  await page.getByRole('button', { name: 'Show current students' }).click();
-  await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
+  await studentOnDisk('active');
+  await expect(page.getByText('No archived students.')).toBeVisible();
+  await page.getByRole('button', { name: /^all \(1\)$/i }).click();
+  await expect(studentRow).toBeVisible();
 
   // In the optional migration test all records so far came from the actual v1 bundle.
   legacy = false;
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
+  await expect(studentRow).toBeVisible();
   await page.context().setOffline(true);
+  await openStudent();
   await page.getByRole('button', { name: 'Guardians for Renamed Student' }).click();
   await page.getByRole('button', { name: 'Add guardian' }).click();
   await page.getByRole('textbox', { name: 'Guardian name' }).fill('Synthetic Guardian');
@@ -292,6 +311,7 @@ test('verified tutor saves their profile and sees it again after reloading', asy
     .toBe(true);
   await page.context().setOffline(false);
   await page.reload();
+  await openStudent();
   await page.getByRole('button', { name: 'Guardians for Renamed Student' }).click();
   await expect(page.getByText('Renamed Guardian', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Remove Renamed Guardian', exact: true }).click();
@@ -299,6 +319,30 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   await expect(page.getByText('No guardians linked.')).toBeVisible();
   await page.getByRole('button', { name: 'Back to student list' }).click();
   await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
+
+  // Pausing or discontinuing changes the status filters, survives a reload and can be undone.
+  const statusChoice = (name: string) => page.getByRole('radio', { name, exact: true });
+  const chip = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}$`, 'i') });
+  const backToList = () => page.getByRole('button', { name: 'Back to students' }).click();
+  await expect(statusChoice('Active')).toHaveAttribute('aria-checked', 'true');
+  for (const status of ['Paused', 'Discontinued']) {
+    await statusChoice(status).click();
+    await expect(statusChoice(status)).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByText('Billing is not changed.', { exact: false })).toBeVisible();
+    await backToList();
+    await expect(chip('active \\(0\\)')).toBeVisible();
+    await studentOnDisk(status.toLowerCase());
+    await page.reload();
+    await chip(`${status} \\(1\\)`).click();
+    await openStudent();
+  }
+  await statusChoice('Active').click();
+  await expect(statusChoice('Active')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('Billing is not changed.', { exact: false })).toHaveCount(0);
+  await backToList();
+  await expect(chip('active \\(1\\)')).toBeVisible();
+  await chip('all \\(1\\)').click();
+  await openStudent();
 
   await page.getByText('More', { exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible();
@@ -321,16 +365,20 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   cloudOffline = true;
   await page.evaluate(() => sessionStorage.setItem('offline-fixture', '1'));
   await page.goto('/workspace/students');
-  await expect(page.getByText('Offline view. Changes stay in this browser.')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Renamed Student' })).toBeVisible();
+  await expect(page.getByText('Offline view. Changes stay on this device.')).toBeVisible();
+  await expect(studentRow).toBeVisible();
   expect(offlineProfileCalls).toBe(0);
   await page.getByRole('tab', { name: 'More' }).click();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(
-    page.getByText('Unsynced student and guardian records stay in this browser.', { exact: false }),
+    page.getByText(
+      syncFixture
+        ? /^(Some changes have not reached the cloud|No pending sync changes were found)\./
+        : 'Some changes have not reached the cloud. They will stay on this device.',
+    ),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Stay signed in' }).click();
-  await expect(page.getByRole('heading', { name: 'More' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 
   await page.evaluate(() => sessionStorage.removeItem('offline-fixture'));
   cloudOffline = false;
@@ -347,6 +395,6 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   await page.getByRole('link', { name: 'Open workspace' }).click();
   await page.getByRole('tab', { name: 'Students' }).click();
   await expect(page.getByText('No students yet.')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Renamed Student' })).toHaveCount(0);
+  await expect(studentRow).toHaveCount(0);
   expect(outbound).toEqual([]);
 });

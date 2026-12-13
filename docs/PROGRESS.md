@@ -195,3 +195,11 @@
 - More → Cloud sync compares differing student profile fields and asks which copy to use.
 - Two synthetic clients verify both choices, stale-screen rejection, no prompt for unchanged values and unrelated uploads continuing.
 - Other domains and over-cap staged uploads remain open; this code is not in the current Android QA build.
+
+## 13 December: Windows handoff, browser coverage and student status
+
+- Re-verified the source on a Windows PC. The signed-in browser fixture no longer matched the redesigned screens and failed; it now matches them, covers student status, and in its sync variant requires a real pull.
+- Fixed two Windows-only tooling faults: the lint and format globs, and browser-fixture cache isolation, which let a sync-off build be reused for the sync variant.
+- Students can now be set to active, paused or discontinued, with a Discontinued filter. Home and reminders already skip non-active students' upcoming classes. Billing does not read this status; tuition pauses remain a separate record in Payments.
+- Fixed clipped tab labels and missing spacing between page sections in Expo Web. Native layout was not checked.
+- Passed: typecheck, lint, 126 unit and sync tests, web export, 3 persistence tests and both synthetic signed-in browser variants. No Firebase, Neon, Vercel, Android or iOS check was run.

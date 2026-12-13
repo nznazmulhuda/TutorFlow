@@ -679,6 +679,13 @@ function createStudentStore(name: string) {
         );
       });
     },
+    async setStatus(id: string, status: Exclude<Status, 'archived'>) {
+      await studentSync.write(async () => {
+        await requireEditable(id);
+        const model = await records.find(id);
+        await model.update((draft) => draft.setStatus(status));
+      });
+    },
     async setArchived(id: string, archived: boolean) {
       await studentSync.write(async () => {
         ensureWritable();

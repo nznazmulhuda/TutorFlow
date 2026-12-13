@@ -4,7 +4,8 @@ set -eu
 # Keep Expo's env-inlined transform cache separate from the normal browser build.
 fixture_cache="$(mktemp -d)"
 trap 'rm -rf -- "$fixture_cache"' EXIT
-export TMPDIR="$fixture_cache"
+# Node reads TMPDIR on Linux and macOS, but TEMP/TMP on Windows.
+export TMPDIR="$fixture_cache" TEMP="$fixture_cache" TMP="$fixture_cache"
 EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 EXPO_NO_DOTENV=1 \
   EXPO_PUBLIC_FIREBASE_API_KEY=fixture-key \
   EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=tutorflow.example.test \

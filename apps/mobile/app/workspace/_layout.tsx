@@ -39,7 +39,7 @@ function WorkspaceTabs() {
         animation: reducedMotion ? 'none' : 'fade',
         sceneStyle: { backgroundColor: palette.background },
         tabBarStyle: {
-          height: 56 + bottom,
+          height: 64 + bottom,
           paddingTop: 5,
           paddingBottom: Math.max(bottom, 5),
           borderTopColor: palette.border,
