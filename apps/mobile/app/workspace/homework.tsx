@@ -1,10 +1,13 @@
 import { homeworkInput, nextHomeworkStatus, type Homework } from '@tutorflow/validation';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
+import { DateField } from '../../src/ui/date-field';
+import { StudentPicker } from '../../src/ui/student-picker';
+import { useGoBack } from '../../src/ui/use-go-back';
 import { WorkspacePage } from '../../src/workspace/page';
 
 type Store = Awaited<ReturnType<typeof openStudentStore>>;
@@ -12,6 +15,8 @@ type Store = Awaited<ReturnType<typeof openStudentStore>>;
 export default function HomeworkScreen() {
   const { tutorId } = useWorkspace();
   const { palette } = useAppearance();
+  const goBack = useGoBack();
+  const { student: requested } = useLocalSearchParams<{ student?: string }>();
   const [store, setStore] = useState<Store>();
   const [students, setStudents] = useState<LocalStudent[]>([]);
   const [selected, select] = useState('');
@@ -69,7 +74,7 @@ export default function HomeworkScreen() {
     return () => {
       active = false;
     };
-  }, [selected, store]);
+  }, [selected, store, students]);
 
   async function save(work: (opened: Store) => Promise<void>) {
     if (!store || !selected || readOnly || pending.current) return;
@@ -95,7 +100,7 @@ export default function HomeworkScreen() {
       dueOn: dueOn.trim() || null,
     });
     if (!result.success) {
-      setError('Enter a title and use YYYY-MM-DD for the optional due date.');
+      setError('Enter a title for this assignment.');
       return;
     }
     void save(async (opened) => {
@@ -107,33 +112,25 @@ export default function HomeworkScreen() {
   }
 
   return (
-    <WorkspacePage title="Homework">
+    <WorkspacePage title="Homework" onBack={goBack}>
       <Text style={{ color: palette.secondary }}>
         Track assignments per student. Homework stays on this device.
       </Text>
-      <View className="flex-row flex-wrap gap-2">
-        {students.map((item) => (
-          <Pressable
-            key={item.id}
-            accessibilityRole="button"
-            accessibilityState={{ selected: selected === item.id, disabled: busy }}
-            disabled={busy}
-            className="min-h-12 justify-center rounded-xl border px-3"
-            style={{ ...card, borderColor: selected === item.id ? palette.accent : palette.border }}
-            onPress={() => {
-              if (item.id === selected || pending.current) return;
-              setRows(undefined);
-              setTitle('');
-              setInstructions('');
-              setDueOn('');
-              setError('');
-              select(item.id);
-            }}
-          >
-            <Text style={{ color: palette.text }}>{item.fullName}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <StudentPicker
+        students={students ?? []}
+        selected={selected}
+        requested={requested}
+        disabled={busy}
+        onChoose={(id) => {
+          if (id === selected || pending.current) return;
+          setRows(undefined);
+          setTitle('');
+          setInstructions('');
+          setDueOn('');
+          setError('');
+          select(id);
+        }}
+      />
       {!selected && (
         <Text style={{ color: palette.secondary }}>
           {!store
@@ -186,16 +183,12 @@ export default function HomeworkScreen() {
                 className="min-h-20 rounded-xl border p-3"
                 style={inputStyle}
               />
-              <TextInput
-                accessibilityLabel="Due date (YYYY-MM-DD)"
-                placeholder="Due date (YYYY-MM-DD, optional)"
-                placeholderTextColor={palette.secondary}
+              <DateField
+                label="Due date (optional)"
                 value={dueOn}
-                onChangeText={setDueOn}
-                editable={!busy}
-                maxLength={10}
-                className="min-h-12 rounded-xl border px-3"
-                style={inputStyle}
+                change={setDueOn}
+                disabled={busy}
+                optional
               />
               <Pressable
                 accessibilityRole="button"

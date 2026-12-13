@@ -1,6 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import {
   billingPlan,
+  decimalBdt,
   ledgerCommand,
   paymentMethods,
   type BillingPlan,
@@ -10,6 +11,7 @@ import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { MainButton } from '../auth/auth-controls';
 import { useAppearance } from '../workspace/appearance';
+import { DateField } from '../ui/date-field';
 import { amountMinor, Choice, Field, taka } from './controls';
 
 export const planNames = {
@@ -77,12 +79,7 @@ export function PlanForm({
           />
         ))}
       </View>
-      <Field
-        label="Effective date (YYYY-MM-DD)"
-        value={startsOn}
-        change={setStart}
-        disabled={busy}
-      />
+      <DateField label="Effective date" value={startsOn} change={setStart} disabled={busy} />
       <Field
         label="Fee per cycle (BDT)"
         value={amount}
@@ -149,7 +146,7 @@ export function PaymentForm({
   const { palette } = useAppearance();
   const { busy, run, alert } = useSubmit();
   const [id] = useState(() => randomUUID());
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(() => (invoice ? decimalBdt(invoice.balanceMinor) : ''));
   const [on, setOn] = useState(today);
   const [reason, setReason] = useState('');
   const [method, setMethod] = useState<(typeof paymentMethods)[number]>('Cash');
@@ -186,7 +183,7 @@ export function PaymentForm({
           </View>
         </>
       )}
-      <Field label="Date (YYYY-MM-DD)" value={on} change={setOn} disabled={busy} />
+      <DateField label="Date" value={on} change={setOn} disabled={busy} />
       <Field
         label={paymentId ? 'Reason for reversal' : 'Note (optional)'}
         value={reason}

@@ -1,10 +1,13 @@
 import { examInput, parseExamMarks, type Exam } from '@tutorflow/validation';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
+import { DateField } from '../../src/ui/date-field';
+import { StudentPicker } from '../../src/ui/student-picker';
+import { useGoBack } from '../../src/ui/use-go-back';
 import { WorkspacePage } from '../../src/workspace/page';
 
 type Store = Awaited<ReturnType<typeof openStudentStore>>;
@@ -14,6 +17,8 @@ const empty = { subject: '', title: '', heldOn: '', max: '' };
 export default function ExamsScreen() {
   const { tutorId } = useWorkspace();
   const { palette } = useAppearance();
+  const goBack = useGoBack();
+  const { student: requested } = useLocalSearchParams<{ student?: string }>();
   const [store, setStore] = useState<Store>();
   const [students, setStudents] = useState<LocalStudent[]>([]);
   const [selected, select] = useState('');
@@ -70,7 +75,7 @@ export default function ExamsScreen() {
     return () => {
       active = false;
     };
-  }, [selected, store]);
+  }, [selected, store, students]);
 
   async function save(work: (opened: Store) => Promise<void>) {
     if (!store || !selected || readOnly || pending.current) return;
@@ -97,7 +102,7 @@ export default function ExamsScreen() {
       maxHundredths: parseExamMarks(form.max),
     });
     if (!result.success) {
-      setError('Enter a subject, title, valid date (YYYY-MM-DD), and a positive total up to 1000.');
+      setError('Enter a subject, title, exam date, and a positive total up to 1000.');
       return;
     }
     void save(async (opened) => {
@@ -142,32 +147,24 @@ export default function ExamsScreen() {
   }
 
   return (
-    <WorkspacePage title="Exams">
+    <WorkspacePage title="Exams" onBack={goBack}>
       <Text style={{ color: palette.secondary }}>
         Track exams, marks and grades per student. Results stay on this device.
       </Text>
-      <View className="flex-row flex-wrap gap-2">
-        {students.map((item) => (
-          <Pressable
-            key={item.id}
-            accessibilityRole="button"
-            accessibilityState={{ selected: selected === item.id, disabled: busy }}
-            disabled={busy}
-            className="min-h-12 justify-center rounded-xl border px-3"
-            style={{ ...card, borderColor: selected === item.id ? palette.accent : palette.border }}
-            onPress={() => {
-              if (item.id === selected || pending.current) return;
-              setRows(undefined);
-              setForm(empty);
-              setEditing(undefined);
-              setError('');
-              select(item.id);
-            }}
-          >
-            <Text style={{ color: palette.text }}>{item.fullName}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <StudentPicker
+        students={students}
+        selected={selected}
+        requested={requested}
+        disabled={busy}
+        onChoose={(id) => {
+          if (id === selected || pending.current) return;
+          setRows(undefined);
+          setForm(empty);
+          setEditing(undefined);
+          setError('');
+          select(id);
+        }}
+      />
       {!selected && (
         <Text style={{ color: palette.secondary }}>
           {!store
@@ -205,12 +202,12 @@ export default function ExamsScreen() {
                 (title) => setForm((old) => ({ ...old, title })),
                 160,
               )}
-              {field(
-                'Exam date (YYYY-MM-DD)',
-                form.heldOn,
-                (heldOn) => setForm((old) => ({ ...old, heldOn })),
-                10,
-              )}
+              <DateField
+                label="Exam date"
+                value={form.heldOn}
+                change={(heldOn) => setForm((old) => ({ ...old, heldOn }))}
+                disabled={busy}
+              />
               {field('Total marks', form.max, (max) => setForm((old) => ({ ...old, max })), 7)}
               <Pressable
                 accessibilityRole="button"

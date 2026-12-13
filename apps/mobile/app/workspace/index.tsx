@@ -51,6 +51,8 @@ function Metric({
       </Text>
       <Text
         selectable
+        numberOfLines={1}
+        adjustsFontSizeToFit
         className="text-[23px] font-bold tracking-tight"
         style={{ color: palette.text, fontVariant: ['tabular-nums'] }}
       >
@@ -187,11 +189,14 @@ export default function WorkspaceHome() {
     .map((part) => part[0])
     .join('')
     .toUpperCase();
-  const timeOfDay = timeFormatter
-    ?.formatToParts(new Date())
-    .find((part) => part.type === 'dayPeriod')
-    ?.value.toLowerCase();
-  const greeting = timeOfDay === 'am' ? 'Good morning,' : 'Welcome back,';
+  const hour = Number(
+    new Intl.DateTimeFormat('en', {
+      hour: 'numeric',
+      hourCycle: 'h23',
+      timeZone: timeFormatter?.resolvedOptions().timeZone,
+    }).format(new Date()),
+  );
+  const greeting = hour < 12 ? 'Good morning,' : hour < 17 ? 'Good afternoon,' : 'Good evening,';
 
   return (
     <WorkspacePage
@@ -290,7 +295,13 @@ export default function WorkspaceHome() {
           detail={summary ? String(classes) : '—'}
           onPress={() => router.navigate('/workspace/schedule')}
         />
-        <Shortcut label="Due" icon="due" onPress={() => router.navigate('/workspace/payments')} />
+        <Shortcut
+          label="Due"
+          icon="due"
+          onPress={() =>
+            router.navigate({ pathname: '/workspace/payments', params: { filter: 'due' } })
+          }
+        />
         <Shortcut
           label="Income"
           icon="chart"
@@ -329,9 +340,16 @@ export default function WorkspaceHome() {
           </View>
         ) : (
           summary.agenda.map((row) => (
-            <View
+            <Pressable
               key={row.key}
-              className="flex-row items-center gap-2.5 rounded-xl p-3"
+              accessibilityRole="button"
+              accessibilityLabel={
+                'Open ' + (summary.names.get(row.studentId) ?? 'Student') + ', ' + row.title
+              }
+              onPress={() =>
+                router.navigate({ pathname: '/workspace/schedule', params: { session: row.key } })
+              }
+              className="flex-row items-center gap-2.5 rounded-xl p-3 active:opacity-75"
               style={{ backgroundColor: palette.surface }}
             >
               <Text
@@ -359,7 +377,8 @@ export default function WorkspaceHome() {
                   <Icon name="check" color={palette.accent} size={14} />
                 </View>
               )}
-            </View>
+              <Icon name="chevron" color={palette.secondary} size={14} />
+            </Pressable>
           ))
         )}
       </View>

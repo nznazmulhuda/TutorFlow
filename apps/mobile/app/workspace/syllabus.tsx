@@ -5,12 +5,14 @@ import {
   type SyllabusItem,
   type SyllabusStatus,
 } from '@tutorflow/validation';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
+import { StudentPicker } from '../../src/ui/student-picker';
+import { useGoBack } from '../../src/ui/use-go-back';
 import { WorkspacePage } from '../../src/workspace/page';
 
 type Store = Awaited<ReturnType<typeof openStudentStore>>;
@@ -24,6 +26,8 @@ const labels: Record<SyllabusStatus, string> = {
 export default function SyllabusScreen() {
   const { tutorId } = useWorkspace();
   const { palette } = useAppearance();
+  const goBack = useGoBack();
+  const { student: requested } = useLocalSearchParams<{ student?: string }>();
   const [store, setStore] = useState<Store>();
   const [students, setStudents] = useState<LocalStudent[]>([]);
   const [selected, select] = useState('');
@@ -80,7 +84,7 @@ export default function SyllabusScreen() {
     return () => {
       active = false;
     };
-  }, [selected, store]);
+  }, [selected, store, students]);
 
   async function save(work: (opened: Store) => Promise<void>) {
     if (!store || !selected || readOnly || pending.current) return;
@@ -114,32 +118,24 @@ export default function SyllabusScreen() {
   const summary = syllabusProgress(rows ?? []);
 
   return (
-    <WorkspacePage title="Syllabus">
+    <WorkspacePage title="Syllabus" onBack={goBack}>
       <Text style={{ color: palette.secondary }}>
         Track topics and progress per student. Changes stay on this device.
       </Text>
-      <View className="flex-row flex-wrap gap-2">
-        {students.map((item) => (
-          <Pressable
-            key={item.id}
-            accessibilityRole="button"
-            accessibilityState={{ selected: selected === item.id, disabled: busy }}
-            disabled={busy}
-            className="min-h-12 justify-center rounded-xl border px-3"
-            style={{ ...card, borderColor: selected === item.id ? palette.accent : palette.border }}
-            onPress={() => {
-              if (item.id === selected || pending.current) return;
-              setRows(undefined);
-              setTopic('');
-              setSubject('');
-              setError('');
-              select(item.id);
-            }}
-          >
-            <Text style={{ color: palette.text }}>{item.fullName}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <StudentPicker
+        students={students ?? []}
+        selected={selected}
+        requested={requested}
+        disabled={busy}
+        onChoose={(id) => {
+          if (id === selected || pending.current) return;
+          setRows(undefined);
+          setTopic('');
+          setSubject('');
+          setError('');
+          select(id);
+        }}
+      />
       {!selected && (
         <Text style={{ color: palette.secondary }}>
           {!store

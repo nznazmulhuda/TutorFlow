@@ -1,29 +1,44 @@
 import {
   createWallClock,
-  validFinancialMonth,
   monthlyFinanceCsv,
   type outstandingByStudent,
   type monthlyFinancialReport,
 } from '@tutorflow/validation';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { printFinanceReport } from '../../src/billing/finance-print';
 import { downloadLocalFile } from '../../src/billing/receipt';
+import { taka } from '../../src/billing/format-taka';
 import { openStudentStore } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
+import { Icon } from '../../src/workspace/icon';
 import { WorkspacePage } from '../../src/workspace/page';
+import { useGoBack } from '../../src/ui/use-go-back';
 
 type Report = ReturnType<typeof monthlyFinancialReport>;
 
 export default function FinanceReportScreen() {
   const { tutorId, profile } = useWorkspace();
   const { palette } = useAppearance();
+  const goBack = useGoBack();
   const [month, setMonth] = useState(() =>
     createWallClock(profile.timezone).dateAt(Date.now()).slice(0, 7),
   );
-  const [request, setRequest] = useState(() => ({ month }));
+  const shown = new Date(month + '-01T12:00:00Z');
+  const monthLabel = (value: string, style: 'long' | 'short') =>
+    new Intl.DateTimeFormat('en', {
+      month: style,
+      ...(style === 'long' ? { year: 'numeric' as const } : {}),
+      timeZone: 'UTC',
+    }).format(new Date(value + '-01T12:00:00Z'));
+  const step = (offset: number) =>
+    setMonth(
+      new Date(Date.UTC(shown.getUTCFullYear(), shown.getUTCMonth() + offset, 1))
+        .toISOString()
+        .slice(0, 7),
+    );
   const [result, setResult] = useState<{
     month: string;
     report: Report;
@@ -35,40 +50,35 @@ export default function FinanceReportScreen() {
   const [error, setError] = useState('');
   const [metric, setMetric] = useState<'income' | 'expense' | 'students'>('income');
   const card = { borderColor: palette.border, backgroundColor: palette.surface };
-  const money = (minor: number) =>
-    new Intl.NumberFormat('en', { style: 'currency', currency: profile.currency }).format(
-      minor / 100,
-    );
+  const money = taka;
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      setResult(undefined);
       setError('');
       void (async () => {
         try {
           const store = await openStudentStore(tutorId);
           const today = createWallClock(profile.timezone).dateAt(Date.now());
-          const anchor = new Date(request.month + '-01T12:00:00Z');
+          const anchor = new Date(month + '-01T12:00:00Z');
           const months = Array.from({ length: 6 }, (_, i) =>
             new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() - 5 + i, 1))
               .toISOString()
               .slice(0, 7),
           );
-          const [report, students, outstanding] = await Promise.all([
-            store.readMonthlyFinancialReport(request.month),
+          const [reports, students, outstanding] = await Promise.all([
+            store.readMonthlyFinancialReports(months),
             store.list(),
             store.readOutstandingBalances(today),
           ]);
-          const trend = [];
-          for (const month of months) {
-            if (!active) return;
-            const row =
-              month === request.month ? report : await store.readMonthlyFinancialReport(month);
-            trend.push({ month, income: row.incomeMinor, expense: row.expenseMinor });
-          }
+          const report = reports[reports.length - 1]!;
+          const trend = months.map((item, index) => ({
+            month: item,
+            income: reports[index]!.incomeMinor,
+            expense: reports[index]!.expenseMinor,
+          }));
           if (active)
             setResult({
-              month: request.month,
+              month,
               report,
               today,
               trend,
@@ -82,7 +92,7 @@ export default function FinanceReportScreen() {
       return () => {
         active = false;
       };
-    }, [request, tutorId, profile.timezone]),
+    }, [month, tutorId, profile.timezone]),
   );
   const totals = result
     ? ([
@@ -100,36 +110,39 @@ export default function FinanceReportScreen() {
         })) ?? []);
   const peak = Math.max(1, ...trend.map((point) => point.value));
   return (
-    <WorkspacePage title="Reports & analytics">
+    <WorkspacePage title="Reports & analytics" onBack={goBack}>
       <Text style={{ color: palette.secondary }}>
         Totals use recorded payment and expense dates. Corrections remove the original entry;
         invoice adjustments and advance allocations don’t move money.
       </Text>
-      <View className="flex-row flex-wrap gap-3 items-center">
-        <TextInput
-          accessibilityLabel="Report month (YYYY-MM)"
-          placeholder="YYYY-MM"
-          placeholderTextColor={palette.secondary}
-          value={month}
-          onChangeText={setMonth}
-          maxLength={7}
-          className="min-h-12 min-w-32 px-3 rounded-xl border"
-          style={{ ...card, color: palette.text }}
-        />
+      <View
+        className="flex-row items-center justify-between rounded-xl px-1"
+        style={{ backgroundColor: palette.surface }}
+      >
         <Pressable
           accessibilityRole="button"
-          onPress={() => {
-            const trimmed = month.trim();
-            if (!validFinancialMonth(trimmed)) {
-              setError('Enter a month as YYYY-MM.');
-              return;
-            }
-            setRequest({ month: trimmed });
-          }}
-          className="min-h-12 justify-center rounded-xl border px-3"
-          style={card}
+          accessibilityLabel="Previous report month"
+          onPress={() => step(-1)}
+          className="h-12 w-12 items-center justify-center"
         >
-          <Text style={{ color: palette.accent }}>View report</Text>
+          <View style={{ transform: [{ rotate: '180deg' }] }}>
+            <Icon name="chevron" color={palette.accent} size={16} />
+          </View>
+        </Pressable>
+        <Text
+          accessibilityLiveRegion="polite"
+          className="font-bold"
+          style={{ color: palette.text }}
+        >
+          {monthLabel(month, 'long')}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Next report month"
+          onPress={() => step(1)}
+          className="h-12 w-12 items-center justify-center"
+        >
+          <Icon name="chevron" color={palette.accent} size={16} />
         </Pressable>
       </View>
       {error ? (
@@ -144,6 +157,23 @@ export default function FinanceReportScreen() {
       ) : null}
       {result && (
         <>
+          <Text
+            accessibilityRole="header"
+            className="text-lg font-semibold"
+            style={{ color: palette.text }}
+          >
+            {monthLabel(result.month, 'long')} summary
+          </Text>
+          <View className="flex-row flex-wrap gap-3">
+            {totals.map(([label, amount]) => (
+              <View key={label} className="rounded-xl border p-4 gap-1" style={card}>
+                <Text style={{ color: palette.secondary }}>{label}</Text>
+                <Text className="font-semibold text-lg" style={{ color: palette.text }}>
+                  {money(amount)}
+                </Text>
+              </View>
+            ))}
+          </View>
           <View className="flex-row gap-2">
             {(['income', 'expense', 'students'] as const).map((mode) => (
               <Pressable
@@ -184,15 +214,13 @@ export default function FinanceReportScreen() {
                       }}
                     />
                     <Text className="text-[11px]" style={{ color: palette.secondary }}>
-                      {new Intl.DateTimeFormat('en', { month: 'short', timeZone: 'UTC' }).format(
-                        new Date(point.month + '-01T12:00:00Z'),
-                      )}
+                      {monthLabel(point.month, 'short')}
                     </Text>
                   </View>
                 ))}
               </View>
               <Text className="text-xs" style={{ color: palette.secondary }}>
-                Six months · {result.month}
+                Six months to {monthLabel(result.month, 'long')}
               </Text>
             </View>
           ) : (
@@ -213,76 +241,6 @@ export default function FinanceReportScreen() {
             </View>
           )}
 
-          <Text
-            accessibilityRole="header"
-            className="text-lg font-semibold"
-            style={{ color: palette.text }}
-          >
-            {result.month} summary
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              try {
-                void downloadLocalFile(
-                  'tutorflow-finances-' + result.month + '.csv',
-                  monthlyFinanceCsv(result.month, result.report, result.names),
-                  'text/csv;charset=utf-8',
-                ).catch(() => setError('Could not download this report.'));
-              } catch {
-                setError('Could not download this report.');
-              }
-            }}
-            className="min-h-12 self-start justify-center rounded-xl border px-3"
-            style={card}
-          >
-            <Text style={{ color: palette.accent }}>Download monthly CSV</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              try {
-                setError('');
-                void printFinanceReport(result).catch(() => setError('Could not export this PDF.'));
-              } catch {
-                setError('Could not export this PDF.');
-              }
-            }}
-            className="min-h-12 self-start justify-center rounded-xl border px-3"
-            style={card}
-          >
-            <Text style={{ color: palette.accent }}>
-              {Platform.OS === 'web' ? 'Print / Save as PDF' : 'Export report (PDF)'}
-            </Text>
-          </Pressable>
-          <View className="flex-row flex-wrap gap-3">
-            {totals.map(([label, amount]) => (
-              <View key={label} className="rounded-xl border p-4 gap-1" style={card}>
-                <Text style={{ color: palette.secondary }}>{label}</Text>
-                <Text className="font-semibold text-lg" style={{ color: palette.text }}>
-                  {money(amount)}
-                </Text>
-              </View>
-            ))}
-          </View>
-          <View className="rounded-xl border gap-2 p-4" style={card}>
-            <Text
-              accessibilityRole="header"
-              className="font-semibold text-lg"
-              style={{ color: palette.text }}
-            >
-              Payments by student
-            </Text>
-            {result.report.students.length ? (
-              result.report.students.map((item) => (
-                <Text key={item.studentId} style={{ color: palette.text }}>
-                  {result.names.get(item.studentId) ?? 'Former student'} · {money(item.amountMinor)}
-                </Text>
-              ))
-            ) : (
-              <Text style={{ color: palette.secondary }}>No payments in this month.</Text>
-            )}
-          </View>
           <View className="rounded-xl border gap-2 p-4" style={card}>
             <Text
               accessibilityRole="header"
@@ -326,6 +284,41 @@ export default function FinanceReportScreen() {
               <Text style={{ color: palette.secondary }}>No outstanding issued invoices.</Text>
             )}
           </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              try {
+                void downloadLocalFile(
+                  'tutorflow-finances-' + result.month + '.csv',
+                  monthlyFinanceCsv(result.month, result.report, result.names),
+                  'text/csv;charset=utf-8',
+                ).catch(() => setError('Could not download this report.'));
+              } catch {
+                setError('Could not download this report.');
+              }
+            }}
+            className="min-h-12 self-start justify-center rounded-xl border px-3"
+            style={card}
+          >
+            <Text style={{ color: palette.accent }}>Download monthly CSV</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              try {
+                setError('');
+                void printFinanceReport(result).catch(() => setError('Could not export this PDF.'));
+              } catch {
+                setError('Could not export this PDF.');
+              }
+            }}
+            className="min-h-12 self-start justify-center rounded-xl border px-3"
+            style={card}
+          >
+            <Text style={{ color: palette.accent }}>
+              {Platform.OS === 'web' ? 'Print / Save as PDF' : 'Export report (PDF)'}
+            </Text>
+          </Pressable>
         </>
       )}
     </WorkspacePage>

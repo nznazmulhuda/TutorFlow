@@ -17,6 +17,8 @@ import { MovePanel } from '../../src/scheduling/move-panel';
 import type { LocalReplacement, LocalSchedule } from '../../src/scheduling/store';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
+import { DateField, readableDate } from '../../src/ui/date-field';
+import { formatClock, formatTimeInput } from '../../src/ui/time-input';
 import { useAppearance } from '../../src/workspace/appearance';
 import { MonthCalendar } from '../../src/scheduling/month-calendar';
 import { Icon } from '../../src/workspace/icon';
@@ -25,8 +27,8 @@ import { WorkspacePage } from '../../src/workspace/page';
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const fields = [
   ['title', 'Class title', 'Mathematics'],
-  ['startsOn', 'First date', 'YYYY-MM-DD'],
-  ['endsOn', 'Last date (optional)', 'YYYY-MM-DD'],
+  ['startsOn', 'First date', ''],
+  ['endsOn', 'Last date (optional)', ''],
   ['startTime', 'Start time (24-hour)', '16:00'],
   ['durationMinutes', 'Class duration (minutes)', '60'],
   ['travelBufferMinutes', 'Travel buffer (minutes)', '0'],
@@ -47,11 +49,23 @@ export default function ScheduleScreen() {
   const { tutorId, profile } = useWorkspace();
   const { palette } = useAppearance();
   const router = useRouter();
-  const { compose } = useLocalSearchParams<{ compose?: string }>();
+  const { compose, session: requestedSession } = useLocalSearchParams<{
+    compose?: string;
+    session?: string;
+  }>();
   const timezone = profile.timezone;
   const today = createWallClock(timezone).dateAt(Date.now());
   const [selected, setSelected] = useState(today);
   const [adding, setAdding] = useState(false);
+  useEffect(() => {
+    if (!requestedSession) return;
+    setAdding(false);
+    setAttendanceKey('');
+    setMoveKey('');
+    setSelected(today);
+    setSessionKey(requestedSession + ':active');
+    router.setParams({ session: '' });
+  }, [requestedSession, router, today]);
   useEffect(() => {
     if (compose !== '1') return;
     setAdding(true);
@@ -72,6 +86,7 @@ export default function ScheduleScreen() {
   const [replacements, setReplacements] = useState<LocalReplacement[]>([]);
   const [schedules, setSchedules] = useState<LocalSchedule[]>([]);
   const [loading, setLoading] = useState(true);
+  const [historyShown, setHistoryShown] = useState(10);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [problem, setProblem] = useState('');
@@ -81,7 +96,6 @@ export default function ScheduleScreen() {
     useCallback(() => {
       let active = true;
       let release: (() => void) | undefined;
-      setLoading(true);
       void openStudentStore(tutorId)
         .then(async (store) => {
           if (!active) return;
@@ -127,6 +141,10 @@ export default function ScheduleScreen() {
   );
 
   const activeStudents = students.filter((student) => student.status !== 'archived');
+  const onlyStudent = activeStudents.length === 1 ? activeStudents[0]!.id : '';
+  useEffect(() => {
+    if (adding && onlyStudent) setStudentId(onlyStudent);
+  }, [adding, onlyStudent]);
   const names = new Map(students.map((student) => [student.id, student.fullName]));
   const byOccurrence = new Map(
     history.map((row) => [row.scheduleId + ':' + (row.originalLocalDate ?? row.localDate), row]),
@@ -264,53 +282,53 @@ export default function ScheduleScreen() {
 
   return (
     <WorkspacePage
-      title={session || adding ? undefined : 'Schedule'}
+      title={
+        adding
+          ? 'New class'
+          : session
+            ? attendanceKey
+              ? 'Attendance'
+              : 'Class session'
+            : 'Schedule'
+      }
       transitionKey={adding ? 'compose' : attendanceKey ? 'attendance' : sessionKey || 'calendar'}
-      header={
-        adding ? (
-          <View className="flex-row items-center gap-2">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close new class form"
-              onPress={() => setAdding(false)}
-              className="h-11 w-11 items-center justify-center"
-            >
-              <Icon name="back" color={palette.text} />
-            </Pressable>
-            <Text
-              accessibilityRole="header"
-              className="text-[25px] font-bold"
-              style={{ color: palette.text }}
-            >
-              New class
-            </Text>
-          </View>
-        ) : session ? (
-          <View className="flex-row items-center gap-2">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={attendanceKey ? 'Back to class session' : 'Back to schedule'}
-              onPress={
-                attendanceKey || moveKey
-                  ? () => {
-                      setAttendanceKey('');
-                      setMoveKey('');
-                    }
-                  : closeSession
-              }
-              className="h-11 w-11 items-center justify-center"
-            >
-              <Icon name="back" color={palette.text} />
-            </Pressable>
-            <Text
-              accessibilityRole="header"
-              className="text-[25px] font-bold"
-              style={{ color: palette.text }}
-            >
-              {attendanceKey ? 'Attendance' : 'Class session'}
-            </Text>
-          </View>
-        ) : undefined
+      floating={
+        !session &&
+        !adding && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add a weekly class"
+            className="h-14 w-14 items-center justify-center rounded-full active:opacity-75"
+            style={{ backgroundColor: palette.accent }}
+            onPress={() => {
+              setMessage('');
+              setProblem('');
+              setDraft((prev) => ({ ...prev, startsOn: selected }));
+              setAdding(true);
+            }}
+          >
+            <Icon name="plus" color={palette.background} size={25} />
+          </Pressable>
+        )
+      }
+      onBack={
+        adding
+          ? () => setAdding(false)
+          : session
+            ? attendanceKey || moveKey
+              ? () => {
+                  setAttendanceKey('');
+                  setMoveKey('');
+                }
+              : closeSession
+            : undefined
+      }
+      backLabel={
+        adding
+          ? 'Close new class form'
+          : attendanceKey
+            ? 'Back to class session'
+            : 'Back to schedule'
       }
     >
       {!session && !adding && (
@@ -380,8 +398,8 @@ export default function ScheduleScreen() {
                         className="min-h-[62px] flex-row items-center gap-2.5 rounded-xl px-2 py-2 active:opacity-75"
                         style={{ backgroundColor: palette.background }}
                       >
-                        <Text className="w-12 text-xs font-bold" style={{ color: palette.text }}>
-                          {startTime}
+                        <Text className="w-16 text-xs font-bold" style={{ color: palette.text }}>
+                          {formatClock(startTime)}
                         </Text>
                         <View className="min-w-0 flex-1 gap-1">
                           <Text className="font-bold" style={{ color: palette.text }}>
@@ -424,18 +442,19 @@ export default function ScheduleScreen() {
                       >
                         <Icon name="calendar" color={palette.accent} />
                         <Text style={{ color: palette.text }}>
-                          {localDate} · {startTime}
+                          {readableDate(localDate)} · {formatClock(startTime)}
                         </Text>
                       </View>
                       {move && !replacedOriginal && (
                         <Text style={{ color: palette.secondary }}>
                           {move.kind === 'makeup' ? 'Makeup' : 'Rescheduled'} · originally{' '}
-                          {originalDate}
+                          {readableDate(originalDate)}
                         </Text>
                       )}
                       {replacedOriginal && move ? (
                         <Text style={{ color: palette.secondary }}>
-                          Moved to {move.replacement.localDate} at {move.startTime}
+                          Moved to {readableDate(move.replacement.localDate)} at{' '}
+                          {formatClock(move.startTime)}
                         </Text>
                       ) : outcome ? (
                         <Text style={{ color: palette.accent }}>
@@ -478,7 +497,8 @@ export default function ScheduleScreen() {
                         <View className="gap-2">
                           <Pressable
                             accessibilityRole="button"
-                            className="min-h-11 justify-center"
+                            className="min-h-12 justify-center rounded-xl border px-3"
+                            style={{ borderColor: palette.border }}
                             accessibilityLabel={
                               'Record class result for ' + rule.title + ' on ' + localDate
                             }
@@ -495,7 +515,8 @@ export default function ScheduleScreen() {
                           {!move && (
                             <Pressable
                               accessibilityRole="button"
-                              className="min-h-11 justify-center"
+                              className="min-h-12 justify-center rounded-xl border px-3"
+                              style={{ borderColor: palette.border }}
                               accessibilityLabel={'Move ' + rule.title + ' on ' + localDate}
                               disabled={!!storageIssue}
                               onPress={() => {
@@ -513,7 +534,12 @@ export default function ScheduleScreen() {
                       {!attendanceKey && !moveKey && (
                         <Pressable
                           accessibilityRole="button"
-                          onPress={() => router.navigate('/workspace/homework')}
+                          onPress={() =>
+                            router.navigate({
+                              pathname: '/workspace/homework',
+                              params: { student: rule.studentId },
+                            })
+                          }
                           className="min-h-12 flex-row items-center gap-2 rounded-xl px-3"
                           style={{ backgroundColor: palette.background }}
                         >
@@ -533,34 +559,11 @@ export default function ScheduleScreen() {
 
           {!session && (
             <>
-              {!adding && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Add a weekly class"
-                  className="h-14 w-14 items-center justify-center rounded-full self-end"
-                  style={{ backgroundColor: palette.accent }}
-                  onPress={() => {
-                    setDraft((prev) => ({ ...prev, startsOn: selected }));
-                    setAdding(!adding);
-                  }}
-                >
-                  <View style={{ transform: [{ rotate: adding ? '45deg' : '0deg' }] }}>
-                    <Icon name="plus" color={palette.background} size={25} />
-                  </View>
-                </Pressable>
-              )}
               {adding && (
                 <View
                   className="gap-4 rounded-2xl border p-4"
                   style={{ backgroundColor: palette.surface, borderColor: palette.border }}
                 >
-                  <Text
-                    accessibilityRole="header"
-                    className="text-xl font-semibold"
-                    style={{ color: palette.text }}
-                  >
-                    Add a weekly class
-                  </Text>
                   {!activeStudents.length ? (
                     <Text style={{ color: palette.secondary }}>
                       Add an active student before creating a schedule.
@@ -593,11 +596,11 @@ export default function ScheduleScreen() {
                           </Pressable>
                         ))}
                       </View>
-                      <View className="flex-row flex-wrap gap-2">
+                      <View className="flex-row gap-1">
                         {weekdays.map((day, index) => (
                           <Pressable
                             key={day}
-                            className="min-h-11 justify-center rounded-lg border px-3"
+                            className="min-h-12 flex-1 items-center justify-center rounded-lg border"
                             accessibilityRole="checkbox"
                             accessibilityState={{ checked: days.includes(index) }}
                             onPress={() =>
@@ -621,22 +624,38 @@ export default function ScheduleScreen() {
                           </Pressable>
                         ))}
                       </View>
-                      {fields.map(([key, label, placeholder]) => (
-                        <View className="gap-1" key={key}>
-                          <Text style={{ color: palette.text }}>{label}</Text>
-                          <TextInput
-                            accessibilityLabel={label}
+                      {fields.map(([key, label, placeholder]) =>
+                        key === 'startsOn' || key === 'endsOn' ? (
+                          <DateField
+                            key={key}
+                            label={label}
                             value={draft[key]}
-                            onChangeText={(value) =>
+                            optional={key === 'endsOn'}
+                            change={(value) =>
                               setDraft((previous) => ({ ...previous, [key]: value }))
                             }
-                            placeholder={placeholder}
-                            placeholderTextColor={palette.secondary}
-                            className="min-h-11 rounded-lg border px-3"
-                            style={{ color: palette.text, borderColor: palette.border }}
                           />
-                        </View>
-                      ))}
+                        ) : (
+                          <View className="gap-1" key={key}>
+                            <Text style={{ color: palette.text }}>{label}</Text>
+                            <TextInput
+                              accessibilityLabel={label}
+                              value={draft[key]}
+                              onChangeText={(value) =>
+                                setDraft((previous) => ({
+                                  ...previous,
+                                  [key]: key === 'startTime' ? formatTimeInput(value) : value,
+                                }))
+                              }
+                              keyboardType={key === 'title' ? 'default' : 'number-pad'}
+                              placeholder={placeholder}
+                              placeholderTextColor={palette.secondary}
+                              className="min-h-12 rounded-lg border px-3"
+                              style={{ color: palette.text, borderColor: palette.border }}
+                            />
+                          </View>
+                        ),
+                      )}
                       {!!problem && (
                         <Text accessibilityRole="alert" style={{ color: palette.danger }}>
                           {problem}
@@ -674,7 +693,7 @@ export default function ScheduleScreen() {
                       Saved class results appear here.
                     </Text>
                   )}
-                  {history.map((row) => (
+                  {history.slice(0, historyShown).map((row) => (
                     <View
                       key={row.scheduleId + ':' + (row.originalLocalDate ?? row.localDate)}
                       className="gap-1 border-t py-2"
@@ -713,6 +732,15 @@ export default function ScheduleScreen() {
                       )}
                     </View>
                   ))}
+                  {history.length > historyShown && (
+                    <Pressable
+                      accessibilityRole="button"
+                      className="min-h-11 justify-center"
+                      onPress={() => setHistoryShown((count) => count + 20)}
+                    >
+                      <Text style={{ color: palette.accent }}>Show older results</Text>
+                    </Pressable>
+                  )}
                 </View>
               )}
             </>

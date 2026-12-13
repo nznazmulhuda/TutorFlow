@@ -3,6 +3,8 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { replacementInput, type ReplacementInput } from '@tutorflow/validation';
 import { MainButton } from '../auth/auth-controls';
 import { useAppearance } from '../workspace/appearance';
+import { DateField } from '../ui/date-field';
+import { formatTimeInput } from '../ui/time-input';
 
 export function MovePanel({
   defaultDate,
@@ -42,22 +44,21 @@ export function MovePanel({
       <Text style={{ color: palette.secondary }}>
         Only this class moves. The weekly routine stays the same. Time zone: {timezone}.
       </Text>
-      {[
-        { label: 'New date (YYYY-MM-DD)', value: date, change: setDate },
-        { label: 'New time (24-hour)', value: time, change: setTime },
-      ].map(({ label, value, change }) => (
-        <View className="gap-1" key={label}>
-          <Text style={{ color: palette.text }}>{label}</Text>
-          <TextInput
-            accessibilityLabel={label}
-            editable={!busy}
-            value={value}
-            onChangeText={change}
-            className="min-h-11 rounded-lg border px-3"
-            style={{ color: palette.text, borderColor: palette.border }}
-          />
-        </View>
-      ))}
+      <DateField label="New date" value={date} change={setDate} disabled={busy} />
+      <View className="gap-1">
+        <Text style={{ color: palette.text }}>New time (24-hour)</Text>
+        <TextInput
+          accessibilityLabel="New time (24-hour)"
+          editable={!busy}
+          value={time}
+          onChangeText={(value) => setTime(formatTimeInput(value))}
+          keyboardType="number-pad"
+          placeholder="16:00"
+          placeholderTextColor={palette.secondary}
+          className="min-h-12 rounded-lg border px-3"
+          style={{ color: palette.text, borderColor: palette.border }}
+        />
+      </View>
       {!!error && (
         <Text accessibilityRole="alert" style={{ color: palette.danger }}>
           {error}

@@ -1,4 +1,3 @@
-import { usePathname } from 'expo-router';
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import { openStudentStore } from '../students/store';
@@ -7,7 +6,6 @@ import { refreshLocalReminders } from './service';
 
 export function ReminderSession() {
   const { tutorId, profile } = useWorkspace();
-  const path = usePathname();
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -35,7 +33,8 @@ export function ReminderSession() {
       if (debounce) clearTimeout(debounce);
       subscription.remove();
     };
-  }, [path, tutorId, profile.timezone]);
+    // Not keyed on the route: data changes and app resume already trigger a refresh.
+  }, [tutorId, profile.timezone]);
 
   return null;
 }

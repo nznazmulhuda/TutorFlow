@@ -1,9 +1,11 @@
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
+import { StudentPicker } from '../../src/ui/student-picker';
+import { useGoBack } from '../../src/ui/use-go-back';
 import { WorkspacePage } from '../../src/workspace/page';
 
 type Summary = Awaited<
@@ -13,6 +15,8 @@ type Summary = Awaited<
 export default function ProgressScreen() {
   const { tutorId } = useWorkspace();
   const { palette } = useAppearance();
+  const goBack = useGoBack();
+  const { student: requested } = useLocalSearchParams<{ student?: string }>();
   const [students, setStudents] = useState<LocalStudent[]>();
   const [selected, select] = useState('');
   const [result, setResult] = useState<{ studentId: string; summary: Summary }>();
@@ -72,27 +76,16 @@ export default function ProgressScreen() {
     : [];
 
   return (
-    <WorkspacePage title="Student progress">
+    <WorkspacePage title="Student progress" onBack={goBack}>
       <Text style={{ color: palette.secondary }}>
         A read-only summary of saved work for one student.
       </Text>
-      <View className="flex-row flex-wrap gap-2">
-        {students?.map((item) => (
-          <Pressable
-            key={item.id}
-            accessibilityRole="button"
-            accessibilityState={{ selected: selected === item.id }}
-            onPress={() => select(item.id)}
-            className="min-h-12 justify-center rounded-xl border px-3"
-            style={{
-              borderColor: selected === item.id ? palette.accent : palette.border,
-              backgroundColor: palette.surface,
-            }}
-          >
-            <Text style={{ color: palette.text }}>{item.fullName}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <StudentPicker
+        students={students ?? []}
+        selected={selected}
+        requested={requested}
+        onChoose={select}
+      />
       {error ? (
         <Text accessibilityRole="alert" style={{ color: palette.danger }}>
           {error}

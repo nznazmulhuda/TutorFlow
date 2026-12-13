@@ -203,3 +203,12 @@
 - Students can now be set to active, paused or discontinued, with a Discontinued filter. Home and reminders already skip non-active students' upcoming classes. Billing does not read this status; tuition pauses remain a separate record in Payments.
 - Fixed clipped tab labels and missing spacing between page sections in Expo Web. Native layout was not checked.
 - Passed: typecheck, lint, 126 unit and sync tests, web export, 3 persistence tests and both synthetic signed-in browser variants. No Firebase, Neon, Vercel, Android or iOS check was run.
+
+## 13 December: Phone UX and performance pass
+
+- Dates are picked from a calendar and class times take a number pad, replacing typed `YYYY-MM-DD` and `HH:MM` text. Times show as 12-hour on Home and Schedule.
+- Android back closes in-screen views first; More screens have a back arrow; forms stay above the keyboard; native sign-in remembers the device by default.
+- Student details link to Call, Message, Payments, Homework and Progress. Home class rows open the class session and Due opens the due filter. Single-student pickers preselect.
+- Report months change with arrows, and the six-month trend reads the ledger once instead of once per month. Reminders no longer recalculate on every screen change.
+- The CI workflow on `dev` now builds two signed QA APKs: arm64-v8a (phone) and x86_64 (emulator).
+- Verified locally on Expo Web with synthetic data. Keyboard, back button, dialer links and performance on Android are not yet verified on a device.

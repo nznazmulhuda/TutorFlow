@@ -39,8 +39,11 @@ export function Choice({
   selected,
   onPress,
   disabled = false,
+  label,
 }: {
   title: string;
+  /** Fuller name for screen readers when the visible title is short. */
+  label?: string;
   selected?: boolean;
   onPress: () => void;
   disabled?: boolean;
@@ -49,10 +52,14 @@ export function Choice({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
-      className="min-h-11 justify-center rounded-lg border px-3"
-      style={{ borderColor: selected ? palette.accent : palette.border }}
+      className="min-h-11 items-center justify-center rounded-lg border px-3"
+      style={{
+        borderColor: selected ? palette.accent : palette.border,
+        opacity: disabled ? 0.5 : 1,
+      }}
       onPress={onPress}
     >
       <Text style={{ color: selected ? palette.accent : palette.text }}>{title}</Text>
@@ -83,7 +90,7 @@ export function Field({
         editable={!disabled}
         onChangeText={change}
         keyboardType={numeric ? 'decimal-pad' : 'default'}
-        className="min-h-11 rounded-lg border px-3"
+        className="min-h-12 rounded-lg border px-3"
         style={{ borderColor: palette.border, color: palette.text }}
       />
     </View>

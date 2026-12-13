@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { billingPause, type BillingPause } from '@tutorflow/validation';
 import { MainButton } from '../auth/auth-controls';
 import { useAppearance } from '../workspace/appearance';
+import { DateField } from '../ui/date-field';
 import { Choice, Field } from './controls';
 
 export function PauseForm({
@@ -54,18 +55,8 @@ export function PauseForm({
         you adjust the invoice. Classes on paused dates do not count toward class-based billing.
         Issued invoices stay unchanged.
       </Text>
-      <Field
-        label="Pause starts (YYYY-MM-DD)"
-        value={startsOn}
-        change={setStartsOn}
-        disabled={busy}
-      />
-      <Field
-        label="Pause ends (YYYY-MM-DD, inclusive)"
-        value={endsOn}
-        change={setEndsOn}
-        disabled={busy}
-      />
+      <DateField label="Pause starts" value={startsOn} change={setStartsOn} disabled={busy} />
+      <DateField label="Pause ends (inclusive)" value={endsOn} change={setEndsOn} disabled={busy} />
       <Field label="Reason for pause" value={reason} change={setReason} disabled={busy} />
       {!!error && (
         <Text accessibilityRole="alert" style={{ color: palette.danger }}>

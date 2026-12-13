@@ -13,6 +13,7 @@ import {
 } from '@tutorflow/validation';
 import { MainButton } from '../auth/auth-controls';
 import { useAppearance } from '../workspace/appearance';
+import { DateField } from '../ui/date-field';
 import { Card, Choice, Field, amountMinor, taka } from './controls';
 
 const labels = {
@@ -229,12 +230,8 @@ export function ExpensesPanel({
       )}
       {form && (
         <View className="gap-2">
-          <Field
-            label={
-              form.expenseId && !form.correcting
-                ? 'Reversal date (YYYY-MM-DD)'
-                : 'Expense date (YYYY-MM-DD)'
-            }
+          <DateField
+            label={form.expenseId && !form.correcting ? 'Reversal date' : 'Expense date'}
             value={on}
             change={setDate}
             disabled={busy}

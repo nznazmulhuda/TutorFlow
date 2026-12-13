@@ -1,6 +1,6 @@
 import { confirmLocalSave } from '../../src/device/save-feedback';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { createWallClock, studentBillingCsv } from '@tutorflow/validation';
 import { AdvanceForm } from '../../src/billing/advance-form';
@@ -296,34 +296,40 @@ function StudentBilling({
                   {taka(Math.abs(invoice.adjustmentMinor))}
                 </Text>
               )}
-              <Choice
-                title={'Adjust invoice for ' + invoice.closesOn}
-                disabled={blocked}
-                onPress={() => {
-                  setStatus('');
-                  setForm({ kind: 'adjustment', invoice });
-                }}
-              />
-              {!!invoice.balanceMinor && !!statement.advanceMinor && (
+              <View className="flex-row flex-wrap gap-2">
+                {!!invoice.balanceMinor && (
+                  <Choice
+                    title="Record payment"
+                    label={'Record payment for ' + invoice.closesOn}
+                    selected
+                    disabled={blocked}
+                    onPress={() => {
+                      setStatus('');
+                      setForm({ kind: 'payment', invoice });
+                    }}
+                  />
+                )}
+                {!!invoice.balanceMinor && !!statement.advanceMinor && (
+                  <Choice
+                    title="Apply advance"
+                    label={'Apply advance to invoice for ' + invoice.closesOn}
+                    disabled={blocked}
+                    onPress={() => {
+                      setStatus('');
+                      setForm({ kind: 'advance', invoice });
+                    }}
+                  />
+                )}
                 <Choice
-                  title={'Apply advance to invoice for ' + invoice.closesOn}
+                  title="Adjust"
+                  label={'Adjust invoice for ' + invoice.closesOn}
                   disabled={blocked}
                   onPress={() => {
                     setStatus('');
-                    setForm({ kind: 'advance', invoice });
+                    setForm({ kind: 'adjustment', invoice });
                   }}
                 />
-              )}
-              {!!invoice.balanceMinor && (
-                <Choice
-                  title={'Record payment for ' + invoice.closesOn}
-                  disabled={blocked}
-                  onPress={() => {
-                    setStatus('');
-                    setForm({ kind: 'payment', invoice });
-                  }}
-                />
-              )}
+              </View>
             </View>
           ))
         )}
@@ -427,6 +433,20 @@ export default function PaymentsScreen() {
   const today = createWallClock(profile.timezone).dateAt(Date.now());
   const [store, setStore] = useState<Store>();
   const [issue, setIssue] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  const { student: requested, filter: requestedFilter } = useLocalSearchParams<{
+    student?: string;
+    filter?: string;
+  }>();
+  useEffect(() => {
+    if (requested) setSelected(requested);
+    if (requestedFilter === 'due') {
+      setSelected('');
+      setFilter('due');
+    }
+    // Cleared so the same link works again later.
+    if (requested || requestedFilter) router.setParams({ student: '', filter: '' });
+  }, [requested, requestedFilter, router]);
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -449,6 +469,7 @@ export default function PaymentsScreen() {
           if (active) {
             setBalances(outstanding);
             setPaid(new Map(report.students.map((row) => [row.studentId, row.amountMinor])));
+            setLoaded(true);
           }
         })
         .catch((reason: unknown) => {
@@ -473,29 +494,10 @@ export default function PaymentsScreen() {
   });
   return (
     <WorkspacePage
-      title={student ? undefined : 'Payments'}
+      title={student ? 'Payment details' : 'Payments'}
+      onBack={student ? () => setSelected('') : undefined}
+      backLabel="Back to payments"
       transitionKey={student ? student.id : 'payments'}
-      header={
-        student ? (
-          <View className="flex-row items-center gap-2">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Back to payments"
-              className="h-11 w-11 items-center justify-center"
-              onPress={() => setSelected('')}
-            >
-              <Icon name="back" color={palette.text} />
-            </Pressable>
-            <Text
-              accessibilityRole="header"
-              className="text-2xl font-bold"
-              style={{ color: palette.text }}
-            >
-              Payment details
-            </Text>
-          </View>
-        ) : undefined
-      }
     >
       {!!issue && (
         <Text accessibilityRole="alert" style={{ color: palette.danger }}>
@@ -581,11 +583,13 @@ export default function PaymentsScreen() {
                       {item.status === 'archived' ? ' (archived)' : ''}
                     </Text>
                     <Text className="text-xs" style={{ color: palette.secondary }}>
-                      {filter === 'paid'
-                        ? 'Received this month'
-                        : amount
-                          ? 'Outstanding'
-                          : 'No issued balance'}
+                      {!loaded
+                        ? 'Loading…'
+                        : filter === 'paid'
+                          ? 'Received this month'
+                          : amount
+                            ? 'Outstanding'
+                            : 'No issued balance'}
                     </Text>
                   </View>
                   {amount !== undefined && (
@@ -599,7 +603,15 @@ export default function PaymentsScreen() {
             })}
             {!filtered.length && (
               <Text className="px-2 py-2 text-sm" style={{ color: palette.secondary }}>
-                {store ? 'Nothing to show for this filter.' : 'Loading billing records…'}
+                {!loaded
+                  ? 'Loading billing records…'
+                  : !students.length
+                    ? 'Add a student to start tracking fees.'
+                    : filter === 'due'
+                      ? 'No one has an overdue or due payment.'
+                      : filter === 'paid'
+                        ? 'No payments received this month.'
+                        : 'Nothing to show.'}
               </Text>
             )}
           </View>

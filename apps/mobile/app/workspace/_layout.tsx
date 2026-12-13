@@ -1,6 +1,6 @@
-import { Redirect, Tabs, type ErrorBoundaryProps } from 'expo-router';
+import { Redirect, Tabs, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { useState } from 'react';
-import { Text, View, type ColorValue } from 'react-native';
+import { ActivityIndicator, StatusBar, Text, View, type ColorValue } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, type IconName } from '../../src/workspace/icon';
@@ -11,7 +11,7 @@ import {
   SchedulingSyncSession,
 } from '../../src/sync/academic-session';
 import { ReminderSession } from '../../src/reminders/session';
-import { MainButton } from '../../src/auth/auth-controls';
+import { MainButton, TextAction } from '../../src/auth/auth-controls';
 import { WorkspaceContext, useWorkspaceAccess } from '../../src/workspace/access';
 import { useAppearance, WorkspaceAppearance } from '../../src/workspace/appearance';
 
@@ -33,58 +33,71 @@ function WorkspaceTabs() {
   const { bottom } = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        animation: reducedMotion ? 'none' : 'fade',
-        sceneStyle: { backgroundColor: palette.background },
-        tabBarStyle: {
-          height: 64 + bottom,
-          paddingTop: 5,
-          paddingBottom: Math.max(bottom, 5),
-          borderTopColor: palette.border,
-          backgroundColor: palette.background,
-        },
-        tabBarActiveTintColor: palette.accent,
-        tabBarInactiveTintColor: palette.secondary,
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
-        tabBarShowLabel: true,
-      }}
-    >
-      <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: tabIcon('home') }} />
-      <Tabs.Screen
-        name="students"
-        options={{ title: 'Students', tabBarIcon: tabIcon('students') }}
-      />
-      <Tabs.Screen
-        name="schedule"
-        options={{ title: 'Schedule', tabBarIcon: tabIcon('calendar') }}
-      />
-      <Tabs.Screen name="payments" options={{ title: 'Payments', tabBarIcon: tabIcon('wallet') }} />
-      <Tabs.Screen name="homework" options={{ href: null }} />
-      <Tabs.Screen name="syllabus" options={{ href: null }} />
-      <Tabs.Screen name="exams" options={{ href: null }} />
-      <Tabs.Screen name="progress" options={{ href: null }} />
-      <Tabs.Screen name="finance-report" options={{ href: null }} />
-      <Tabs.Screen name="notifications" options={{ href: null }} />
-      <Tabs.Screen name="expenses" options={{ href: null }} />
-      <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: tabIcon('more') }} />
-    </Tabs>
+    <>
+      <StatusBar barStyle={palette.background === '#041514' ? 'light-content' : 'dark-content'} />
+      <Tabs
+        // Back from a More screen returns to where it was opened, not to Home.
+        backBehavior="history"
+        screenOptions={{
+          headerShown: false,
+          tabBarHideOnKeyboard: true,
+          animation: reducedMotion ? 'none' : 'fade',
+          sceneStyle: { backgroundColor: palette.background },
+          tabBarStyle: {
+            height: 64 + bottom,
+            paddingTop: 5,
+            paddingBottom: Math.max(bottom, 5),
+            borderTopColor: palette.border,
+            backgroundColor: palette.background,
+          },
+          tabBarActiveTintColor: palette.accent,
+          tabBarInactiveTintColor: palette.secondary,
+          tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+          tabBarShowLabel: true,
+        }}
+      >
+        <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: tabIcon('home') }} />
+        <Tabs.Screen
+          name="students"
+          options={{ title: 'Students', tabBarIcon: tabIcon('students') }}
+        />
+        <Tabs.Screen
+          name="schedule"
+          options={{ title: 'Schedule', tabBarIcon: tabIcon('calendar') }}
+        />
+        <Tabs.Screen
+          name="payments"
+          options={{ title: 'Payments', tabBarIcon: tabIcon('wallet') }}
+        />
+        <Tabs.Screen name="homework" options={{ href: null }} />
+        <Tabs.Screen name="syllabus" options={{ href: null }} />
+        <Tabs.Screen name="exams" options={{ href: null }} />
+        <Tabs.Screen name="progress" options={{ href: null }} />
+        <Tabs.Screen name="finance-report" options={{ href: null }} />
+        <Tabs.Screen name="notifications" options={{ href: null }} />
+        <Tabs.Screen name="expenses" options={{ href: null }} />
+        <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: tabIcon('more') }} />
+      </Tabs>
+    </>
   );
 }
 
 export default function WorkspaceLayout() {
   const [retry, setRetry] = useState(0);
   const access = useWorkspaceAccess(retry);
+  const router = useRouter();
 
   if (access.state === 'onboarding') return <Redirect href="/sign-in" />;
   if (access.state !== 'ready') {
     return (
       <View className="flex-1 items-center justify-center bg-flow-bg p-5">
         {access.state === 'loading' ? (
-          <Text accessibilityLiveRegion="polite" className="text-flow-secondary">
-            Checking workspace access…
-          </Text>
+          <View className="items-center gap-3">
+            <ActivityIndicator color="#12E0B4" />
+            <Text accessibilityLiveRegion="polite" className="text-flow-secondary">
+              Checking workspace access…
+            </Text>
+          </View>
         ) : (
           <View className="w-full max-w-sm gap-4">
             <Text accessibilityRole="alert" className="text-base leading-6 text-flow-text">
@@ -92,6 +105,7 @@ export default function WorkspaceLayout() {
               again.
             </Text>
             <MainButton label="Check again" onPress={() => setRetry((previous) => previous + 1)} />
+            <TextAction label="Account and sign out" onPress={() => router.push('/sign-in')} />
           </View>
         )}
       </View>

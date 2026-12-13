@@ -480,6 +480,9 @@ function createStudentStore(name: string) {
     async readMonthlyFinancialReport(month: string) {
       return billing().readMonthlyFinancialReport(month);
     },
+    async readMonthlyFinancialReports(months: readonly string[]) {
+      return billing().readMonthlyFinancialReports(months);
+    },
     async readOutstandingBalances(today: string) {
       return billing().readOutstandingBalances(today);
     },

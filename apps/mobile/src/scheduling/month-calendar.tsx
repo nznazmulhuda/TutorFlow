@@ -7,12 +7,19 @@ const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export function MonthCalendar({
   selected,
   onChoose,
+  view,
+  onView,
+  years = false,
 }: {
   selected: string;
   onChoose: (day: string) => void;
+  /** Month on show, when browsing should not change the selected day. */
+  view?: string;
+  onView?: (day: string) => void;
+  years?: boolean;
 }) {
   const { palette } = useAppearance();
-  const prefix = selected.slice(0, 7);
+  const prefix = (view ?? selected).slice(0, 7);
   const start = new Date(prefix + '-01T12:00:00Z');
   const month = start.getUTCMonth();
   const year = start.getUTCFullYear();
@@ -25,7 +32,7 @@ export function MonthCalendar({
   const total = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const weeks = Math.ceil((first + total) / 7);
   const shift = (offset: number) =>
-    onChoose(new Date(Date.UTC(year, month + offset, 1)).toISOString().slice(0, 10));
+    (onView ?? onChoose)(new Date(Date.UTC(year, month + offset, 1)).toISOString().slice(0, 10));
   return (
     <View className="rounded-2xl px-2 pb-2" style={{ backgroundColor: palette.surface }}>
       <View className="flex-row items-center justify-between">
@@ -39,9 +46,29 @@ export function MonthCalendar({
             <Icon name="chevron" color={palette.accent} size={17} />
           </View>
         </Pressable>
+        {years && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Previous year"
+            onPress={() => shift(-12)}
+            className="h-11 w-11 items-center justify-center"
+          >
+            <Text style={{ color: palette.accent }}>-1y</Text>
+          </Pressable>
+        )}
         <Text accessibilityRole="header" className="font-bold" style={{ color: palette.text }}>
           {monthName}
         </Text>
+        {years && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Next year"
+            onPress={() => shift(12)}
+            className="h-11 w-11 items-center justify-center"
+          >
+            <Text style={{ color: palette.accent }}>+1y</Text>
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Next month"

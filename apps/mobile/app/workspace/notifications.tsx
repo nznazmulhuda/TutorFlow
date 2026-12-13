@@ -1,9 +1,10 @@
 import type { ReminderPlan } from '@tutorflow/validation';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { ReminderSettings } from '../../src/reminders/settings';
 import { openStudentStore } from '../../src/students/store';
+import { useGoBack } from '../../src/ui/use-go-back';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
 import { Icon } from '../../src/workspace/icon';
@@ -12,7 +13,7 @@ import { WorkspacePage } from '../../src/workspace/page';
 export default function Notifications() {
   const { tutorId, profile } = useWorkspace();
   const { palette } = useAppearance();
-  const router = useRouter();
+  const goBack = useGoBack();
   const [items, setItems] = useState<ReminderPlan[]>();
   const [error, setError] = useState(false);
   useFocusEffect(
@@ -40,27 +41,8 @@ export default function Notifications() {
     minute: '2-digit',
   });
   return (
-    <WorkspacePage
-      header={
-        <View className="flex-row items-center gap-2">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            onPress={() => router.back()}
-            className="h-11 w-11 items-center justify-center"
-          >
-            <Icon name="back" color={palette.text} />
-          </Pressable>
-          <Text
-            accessibilityRole="header"
-            className="text-[26px] font-bold"
-            style={{ color: palette.text }}
-          >
-            Notifications
-          </Text>
-        </View>
-      }
-    >
+    <WorkspacePage title="Notifications" onBack={goBack}>
+      <ReminderSettings />
       <Text className="text-base font-bold" style={{ color: palette.text }}>
         Upcoming reminders
       </Text>
@@ -99,7 +81,6 @@ export default function Notifications() {
           </View>
         ))
       )}
-      <ReminderSettings />
     </WorkspacePage>
   );
 }

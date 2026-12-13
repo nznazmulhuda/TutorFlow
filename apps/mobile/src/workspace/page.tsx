@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useHardwareBack } from '../ui/use-hardware-back';
 import { useWorkspace } from './access';
 import { useAppearance } from './appearance';
+import { Icon } from './icon';
 
 export function WorkspacePage({
   title,
@@ -11,9 +13,14 @@ export function WorkspacePage({
   children,
   transitionKey,
   floating,
+  onBack,
+  backLabel = 'Back',
 }: {
   title?: string;
   header?: ReactNode;
+  /** Shows a back arrow beside the title and handles the Android back button. */
+  onBack?: () => void;
+  backLabel?: string;
   children: ReactNode;
   transitionKey?: string;
   floating?: ReactNode;
@@ -22,8 +29,22 @@ export function WorkspacePage({
   const { palette } = useAppearance();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
+  useHardwareBack(onBack);
+  const heading = title && (
+    <Text
+      accessibilityRole="header"
+      style={{ color: palette.text }}
+      className="shrink text-[26px] font-bold tracking-tight"
+    >
+      {title}
+    </Text>
+  );
   return (
-    <View className="flex-1" style={{ backgroundColor: palette.background }}>
+    <KeyboardAvoidingView
+      className="flex-1"
+      behavior={Platform.OS === 'web' ? undefined : 'padding'}
+      style={{ backgroundColor: palette.background }}
+    >
       <ScrollView
         key={transitionKey}
         style={{ backgroundColor: palette.background }}
@@ -42,14 +63,20 @@ export function WorkspacePage({
           {/* NativeWind classes are not applied to Animated.View on web. */}
           <View className="w-full max-w-3xl gap-4 self-center">
             {header ??
-              (title && (
-                <Text
-                  accessibilityRole="header"
-                  style={{ color: palette.text }}
-                  className="text-[26px] font-bold tracking-tight"
-                >
-                  {title}
-                </Text>
+              (onBack ? (
+                <View className="flex-row items-center gap-2">
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={backLabel}
+                    onPress={onBack}
+                    className="h-11 w-11 items-center justify-center"
+                  >
+                    <Icon name="back" color={palette.text} />
+                  </Pressable>
+                  {heading}
+                </View>
+              ) : (
+                heading
               ))}
             {offline && (
               <Text
@@ -65,6 +92,6 @@ export function WorkspacePage({
         </Animated.View>
       </ScrollView>
       {floating && <View className="absolute bottom-4 right-5">{floating}</View>}
-    </View>
+    </KeyboardAvoidingView>
   );
 }

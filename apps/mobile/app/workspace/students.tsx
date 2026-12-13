@@ -1,8 +1,10 @@
 import { studentCreate, type StudentCreate } from '@tutorflow/validation';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { DateField } from '../../src/ui/date-field';
 import { useStudentSync } from '../../src/sync/use-student-sync';
-import { taka } from '../../src/billing/controls';
+import { Choice, taka } from '../../src/billing/controls';
 import { Icon } from '../../src/workspace/icon';
 import { MainButton } from '../../src/auth/auth-controls';
 import { GuardianPanel } from '../../src/students/guardian-panel';
@@ -17,7 +19,7 @@ const fields = [
   { name: 'institution', label: 'School or institution' },
   { name: 'grade', label: 'Class or grade' },
   { name: 'address', label: 'Address' },
-  { name: 'enrollmentDate', label: 'Start date (YYYY-MM-DD)' },
+  { name: 'enrollmentDate', label: 'Start date' },
   { name: 'notes', label: 'Notes' },
 ] as const;
 
@@ -83,6 +85,8 @@ function Avatar({ name, color, large }: { name: string; color: string; large?: b
 export default function StudentsScreen() {
   const { tutorId, getIdToken } = useWorkspace();
   const { palette } = useAppearance();
+  const router = useRouter();
+  const [shown, setShown] = useState(40);
   const [store, setStore] = useState<Store>();
   const [rows, setRows] = useState<LocalStudent[]>([]);
   const [form, setForm] = useState<{ id?: string; draft: Draft }>();
@@ -190,7 +194,20 @@ export default function StudentsScreen() {
 
   return (
     <WorkspacePage
-      title={selected ? undefined : 'Students'}
+      title={form ? (form.id ? 'Edit student' : 'New student') : selected ? 'Student' : 'Students'}
+      onBack={
+        guardianStudent || form || selected
+          ? () => {
+              setError(undefined);
+              if (guardianStudent) setGuardianStudent(undefined);
+              else if (form) setForm(undefined);
+              else setSelectedId('');
+            }
+          : undefined
+      }
+      backLabel={
+        guardianStudent ? 'Back to student' : form ? 'Close student form' : 'Back to students'
+      }
       transitionKey={form ? 'form' : guardianStudent ? 'guardians' : selectedId || 'list'}
       floating={
         store &&
@@ -213,22 +230,6 @@ export default function StudentsScreen() {
           </Pressable>
         )
       }
-      header={
-        selected ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back to students"
-            onPress={() => {
-              setSelectedId('');
-              setGuardianStudent(undefined);
-              setForm(undefined);
-            }}
-            className="h-11 w-11 items-center justify-center"
-          >
-            <Icon name="back" color={palette.text} />
-          </Pressable>
-        ) : undefined
-      }
     >
       {(syncStatus === 'syncing' || syncStatus === 'error') && (
         <Text
@@ -242,12 +243,25 @@ export default function StudentsScreen() {
         </Text>
       )}
 
-      {store && syncStatus !== 'disabled' && (
-        <MainButton
-          label="Sync now"
+      {store && syncStatus !== 'disabled' && !form && !selected && (
+        <Pressable
+          accessibilityRole="button"
           disabled={syncStatus === 'syncing' || syncStatus === 'offline' || !!storageIssue}
           onPress={() => triggerSync()}
-        />
+          className="min-h-11 justify-center self-end"
+        >
+          <Text
+            className="font-semibold"
+            style={{
+              color:
+                syncStatus === 'syncing' || syncStatus === 'offline'
+                  ? palette.secondary
+                  : palette.accent,
+            }}
+          >
+            Sync now
+          </Text>
+        </Pressable>
       )}
       {storageIssue && (
         <View className="gap-3">
@@ -319,6 +333,40 @@ export default function StudentsScreen() {
                   <Text style={{ color: palette.accent }}>Edit</Text>
                 </Pressable>
               )}
+            </View>
+            {!!selected.phone && (
+              <View className="flex-row gap-2">
+                {(['Call', 'Message'] as const).map((action) => (
+                  <View key={action} className="flex-1">
+                    <Choice
+                      title={action}
+                      label={action + ' ' + selected.fullName}
+                      onPress={() =>
+                        void Linking.openURL(
+                          (action === 'Call' ? 'tel:' : 'sms:') +
+                            selected.phone!.replace(/[^\d+]/g, ''),
+                        ).catch(() => setError('This device cannot open that action.'))
+                      }
+                    />
+                  </View>
+                ))}
+              </View>
+            )}
+            <View className="flex-row gap-2">
+              {(['payments', 'homework', 'progress'] as const).map((screen) => (
+                <View key={screen} className="flex-1">
+                  <Choice
+                    title={screen[0].toUpperCase() + screen.slice(1)}
+                    label={screen + ' for ' + selected.fullName}
+                    onPress={() =>
+                      router.navigate({
+                        pathname: `/workspace/${screen}`,
+                        params: { student: selected.id },
+                      })
+                    }
+                  />
+                </View>
+              ))}
             </View>
             {selected.status !== 'archived' && (
               <View className="gap-2">
@@ -425,9 +473,16 @@ export default function StudentsScreen() {
                 className={inputClass + ' pl-10'}
                 value={search}
                 onChangeText={setSearch}
+                returnKeyType="search"
+                autoCorrect={false}
               />
             </View>
-            <View className="flex-row flex-wrap gap-2">
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ gap: 8 }}
+            >
               {(['all', 'active', 'paused', 'discontinued', 'archived'] as const).map((mode) => {
                 const isChosen = filter === mode;
                 const count = rows.filter((row) =>
@@ -451,7 +506,7 @@ export default function StudentsScreen() {
                   </Pressable>
                 );
               })}
-            </View>
+            </ScrollView>
             {matching.length === 0 && (
               <Text style={{ color: palette.secondary }}>
                 {search
@@ -462,7 +517,7 @@ export default function StudentsScreen() {
               </Text>
             )}
             <View className="gap-1.5">
-              {matching.map((row, index) => {
+              {matching.slice(0, shown).map((row, index) => {
                 const hue = [palette.accent, '#6BC2D1', '#E9A8D0', '#EACA78'][index % 4];
                 return (
                   <Pressable
@@ -488,40 +543,56 @@ export default function StudentsScreen() {
                   </Pressable>
                 );
               })}
+              {matching.length > shown && (
+                <Choice
+                  title="Show more students"
+                  onPress={() => setShown((count) => count + 40)}
+                />
+              )}
             </View>
           </>
         ))}
       {form && (
         <View className="gap-3">
-          <Text
-            accessibilityRole="header"
-            style={{ color: palette.text }}
-            className="text-xl font-semibold"
-          >
-            {form.id ? 'Edit student' : 'New student'}
-          </Text>
-          {fields.map(({ name, label }) => (
-            <View key={name} className="gap-2">
-              <Text style={{ color: palette.text }} className="font-semibold">
-                {label}
-              </Text>
-              <TextInput
-                accessibilityLabel={label}
-                style={inputStyle}
-                className={inputClass}
-                value={form.draft[name]}
-                editable={!busy}
-                multiline={name === 'notes' || name === 'address'}
-                keyboardType={name === 'phone' ? 'phone-pad' : 'default'}
-                onChangeText={(value) =>
+          {fields.map(({ name, label }) =>
+            name === 'enrollmentDate' ? (
+              <DateField
+                key={name}
+                label={label}
+                value={form.draft.enrollmentDate}
+                disabled={busy}
+                optional
+                change={(enrollmentDate) =>
                   setForm(
                     (previous) =>
-                      previous && { ...previous, draft: { ...previous.draft, [name]: value } },
+                      previous && { ...previous, draft: { ...previous.draft, enrollmentDate } },
                   )
                 }
               />
-            </View>
-          ))}
+            ) : (
+              <View key={name} className="gap-2">
+                <Text style={{ color: palette.text }} className="font-semibold">
+                  {label}
+                </Text>
+                <TextInput
+                  accessibilityLabel={label}
+                  style={inputStyle}
+                  className={inputClass}
+                  value={form.draft[name]}
+                  editable={!busy}
+                  multiline={name === 'notes' || name === 'address'}
+                  keyboardType={name === 'phone' ? 'phone-pad' : 'default'}
+                  autoCapitalize={name === 'fullName' ? 'words' : 'sentences'}
+                  onChangeText={(value) =>
+                    setForm(
+                      (previous) =>
+                        previous && { ...previous, draft: { ...previous.draft, [name]: value } },
+                    )
+                  }
+                />
+              </View>
+            ),
+          )}
           <Text style={{ color: palette.text }} className="font-semibold">
             Monthly fee (BDT)
           </Text>

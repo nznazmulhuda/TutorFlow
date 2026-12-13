@@ -231,6 +231,18 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
         );
       });
     },
+    /** Several months from one read of the ledger, for the report trend. */
+    async readMonthlyFinancialReports(months: readonly string[]) {
+      return db.read(async () => {
+        const [entries, costs] = await Promise.all([
+          ledger.query().fetch(),
+          expenses.query().fetch(),
+        ]);
+        const events = entries.map((row) => row.read());
+        const spent = costs.map((row) => row.read());
+        return months.map((month) => monthlyFinancialReport(month, events, spent));
+      });
+    },
     async dashboardBalances(today: string) {
       return summarizeInvoiceBalances(await issuedBalances(today));
     },
