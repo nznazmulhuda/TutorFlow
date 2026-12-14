@@ -8,7 +8,7 @@ const { migrate } = require('drizzle-orm/pglite/migrator');
 const requireMobile = createRequire(resolve(__dirname, '../../mobile/package.json'));
 const { Database, Model, appSchema, tableSchema } = requireMobile('@nozbe/watermelondb');
 const LokiAdapter = requireMobile('@nozbe/watermelondb/adapters/lokijs').default;
-const { hasUnsyncedChanges, synchronize } = requireMobile('@nozbe/watermelondb/sync');
+const { hasUnsyncedChanges } = requireMobile('@nozbe/watermelondb/sync');
 const { LokiMemoryAdapter } = createRequire(requireMobile.resolve('@nozbe/watermelondb'))('lokijs');
 
 const collections = ['batches', 'batch_members', 'teacher_details'];
@@ -64,12 +64,17 @@ const batch = (amountMinor) => ({
 });
 
 test('batches, members and the teacher profile sync both ways with retries and edits', async () => {
-  const [{ createServer }, { createWorkspaceSyncRepository }, { createWorkspaceTransport }] =
-    await Promise.all([
-      import('../src/app.ts'),
-      import('../src/sync/workspace-repository.ts'),
-      import('../../mobile/src/sync/workspace-transport.ts'),
-    ]);
+  const [
+    { createServer },
+    { createWorkspaceSyncRepository },
+    { createWorkspaceTransport },
+    { localAcademicSync },
+  ] = await Promise.all([
+    import('../src/app.ts'),
+    import('../src/sync/workspace-repository.ts'),
+    import('../../mobile/src/sync/workspace-transport.ts'),
+    import('../../mobile/src/sync/academic-store.ts'),
+  ]);
   const pg = new PGlite();
   const orm = drizzle(pg);
   const api = createServer({
@@ -104,15 +109,14 @@ test('batches, members and the teacher profile sync both ways with retries and e
     });
   };
   const sync = (database, tutor = 'owner') =>
-    synchronize({
-      database,
-      ...createWorkspaceTransport(
+    localAcademicSync(database)(
+      createWorkspaceTransport(
         'https://tutorflow.example',
         async () => tutor + '.fixture.test',
         new AbortController().signal,
         request,
       ),
-    });
+    );
   const a = client('workspace-a');
   const b = client('workspace-b');
   const other = client('workspace-other');
@@ -136,6 +140,9 @@ test('batches, members and the teacher profile sync both ways with retries and e
       terms: { ...terms(300000), timing: { type: 'flexible' }, classesPerMonth: 12 },
     });
     await create(a, 'teacher_details', 'profile', { name: 'Fixture Tutor', subjects: 'Math' });
+    const reported = [];
+    const original = console.error;
+    console.error = (...args) => reported.push(args.join(' '));
     await assert.rejects(sync(a), /Offline fixture/);
     online = true;
     await assert.rejects(sync(a), /Lost acknowledgement/);
@@ -144,9 +151,16 @@ test('batches, members and the teacher profile sync both ways with retries and e
     assert.equal(await hasUnsyncedChanges({ database: a }), false);
 
     await sync(b);
+    // Pushed records come back on the next pull; that is not an error.
+    await create(b, 'batches', 'batch-echo', batch(100000));
+    await sync(b);
+    reported.length = 0;
+    await sync(b);
+    console.error = original;
+    assert.deepEqual(reported, []);
     await sync(other, 'other');
     for (const [table, count] of [
-      ['batches', 1],
+      ['batches', 2],
       ['batch_members', 2],
       ['teacher_details', 1],
     ]) {

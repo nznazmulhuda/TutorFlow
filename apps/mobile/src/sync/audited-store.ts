@@ -1,5 +1,6 @@
 import type { Database } from '@nozbe/watermelondb';
 import { synchronize, type SyncDatabaseChangeSet } from '@nozbe/watermelondb/sync/index.js';
+import { asUpdates } from './as-updates.ts';
 import { protectLocalRows } from './local-conflicts.ts';
 import type { SyncTransport } from './transport.ts';
 
@@ -31,12 +32,13 @@ export function auditedStoreSync(database: Database) {
       pending = synchronize({
         database,
         ...transport,
+        sendCreatedAsUpdated: true,
         async pullChanges(args) {
           const response = await transport.pullChanges(args);
           if (!('changes' in response))
             throw new Error('Audited sync requires a validated change set.');
           remote = response.changes;
-          return response;
+          return { ...response, changes: asUpdates(response.changes) };
         },
         async onWillApplyRemoteChanges() {
           // Lock only around local preflight + apply, not while waiting for networking.

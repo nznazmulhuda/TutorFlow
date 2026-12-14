@@ -4,6 +4,7 @@ import {
   type SyncDatabaseChangeSet,
   type SyncTableChangeSet,
 } from '@nozbe/watermelondb/sync/index.js';
+import { asUpdates } from './as-updates.ts';
 import type { SyncTransport } from './transport.ts';
 
 const conflictKey = 'tutorflow-student-conflicts-v1';
@@ -153,11 +154,12 @@ export function protectStudentSync(database: Database) {
       active = synchronize({
         database,
         migrationsEnabledAtVersion: 1,
+        sendCreatedAsUpdated: true,
         async pullChanges(args) {
           const response = await transport.pullChanges(args);
           if (!('changes' in response)) throw new Error('Unexpected student sync response');
           remote = response.changes;
-          return response;
+          return { ...response, changes: asUpdates(response.changes) };
         },
         async onWillApplyRemoteChanges() {
           release = await acquire();
