@@ -32,6 +32,10 @@ export const teachingTerms = z.strictObject({
     fixedTiming,
     z.strictObject({ type: z.literal('flexible') }),
   ]),
+  /** Classes promised in a month, when the teacher agreed a number. */
+  classesPerMonth: z.number().int().min(1).max(62).optional(),
+  /** Whether a class the student misses counts, unless changed for that class. */
+  countAbsent: z.boolean().default(true),
 });
 export type TeachingTerms = z.output<typeof teachingTerms>;
 
@@ -53,12 +57,19 @@ export function planFromTerms(
   versionId: string,
   startsOn: string,
   endsOn: string | null,
+  extra: { enrollmentId?: string; discountMinor?: number } = {},
 ) {
+  const discount = extra.discountMinor ?? 0;
+  if (discount >= terms.payment.amountMinor)
+    throw new RangeError('The discount must be less than the fee.');
   return billingPlan.parse({
     ...terms.payment,
+    amountMinor: terms.payment.amountMinor - discount,
     versionId,
     startsOn,
     ...(endsOn ? { endsOn } : {}),
+    ...(extra.enrollmentId ? { enrollmentId: extra.enrollmentId } : {}),
+    ...(discount ? { discountMinor: discount } : {}),
   });
 }
 
@@ -71,9 +82,47 @@ export function scheduleFromTerms(
     startsOn: string;
     endsOn: string | null;
     batchId?: string;
+    enrollmentId?: string;
   },
 ) {
   if (terms.timing.type === 'flexible') return null;
   const { weekdays, startTime, durationMinutes } = terms.timing;
-  return weeklyScheduleInput.parse({ ...shape, weekdays, startTime, durationMinutes });
+  return weeklyScheduleInput.parse({
+    ...shape,
+    weekdays,
+    startTime,
+    durationMinutes,
+    countAbsent: terms.countAbsent,
+  });
+}
+
+/**
+ * Classes counted this month against the promised number, and what earlier months still owe.
+ * The month of joining is pro-rata free: it never adds to the owed classes.
+ */
+export function classProgress(
+  perMonth: number,
+  joinedOn: string,
+  today: string,
+  countedOn: readonly string[],
+) {
+  const month = today.slice(0, 7);
+  const first = joinedOn.slice(0, 7);
+  const [year, number] = first.split('-').map(Number) as [number, number];
+  const [thisYear, thisNumber] = month.split('-').map(Number) as [number, number];
+  const fullMonths = Math.max(
+    0,
+    (thisYear - year) * 12 + thisNumber - number - (joinedOn.endsWith('-01') ? 0 : 1),
+  );
+  const fullFrom = joinedOn.endsWith('-01')
+    ? first
+    : new Date(Date.UTC(year, number, 1)).toISOString().slice(0, 7);
+  const earlier = countedOn.filter(
+    (on) => on.slice(0, 7) >= fullFrom && on.slice(0, 7) < month,
+  ).length;
+  return {
+    thisMonth: countedOn.filter((on) => on.slice(0, 7) === month).length,
+    target: perMonth,
+    owed: Math.max(0, fullMonths * perMonth - earlier),
+  };
 }

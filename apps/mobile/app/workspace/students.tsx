@@ -1,4 +1,9 @@
-import { createWallClock, studentCreate, type StudentCreate } from '@tutorflow/validation';
+import {
+  createWallClock,
+  studentCreate,
+  whatsappNumber,
+  type StudentCreate,
+} from '@tutorflow/validation';
 import { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -8,23 +13,15 @@ import { ActionTile, Avatar, Group, NavRow, Segmented } from '../../src/ui/kit';
 import { formatClock } from '../../src/ui/time-input';
 import { DateField, readableDate } from '../../src/ui/date-field';
 import { useStudentSync } from '../../src/sync/use-student-sync';
-import { Choice, Field, taka } from '../../src/billing/controls';
+import { Choice, taka } from '../../src/billing/controls';
 import { Icon } from '../../src/workspace/icon';
 import { MainButton } from '../../src/auth/auth-controls';
 import { GuardianPanel } from '../../src/students/guardian-panel';
-import {
-  openStudentStore,
-  type Enrollment,
-  type LocalGuardian,
-  type LocalStudent,
-} from '../../src/students/store';
+import { openStudentStore, type LocalGuardian, type LocalStudent } from '../../src/students/store';
 import type { LocalBatch } from '../../src/batches/store';
-import {
-  emptyTerms,
-  TermsFields,
-  termsFromDraft,
-  weekdayNames,
-} from '../../src/batches/terms-fields';
+import { weekdayNames } from '../../src/batches/terms-fields';
+import { emptyStudy, enrollmentFrom, StudyFields } from '../../src/batches/study-fields';
+import { TuitionPanel } from '../../src/batches/tuition-panel';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
 import { WorkspacePage } from '../../src/workspace/page';
@@ -41,15 +38,6 @@ const fields = [
 
 type Draft = Record<(typeof fields)[number]['name'] | 'fee', string>;
 type Store = Awaited<ReturnType<typeof openStudentStore>>;
-/** How a new student studies: in a batch, or alone on their own terms. */
-const emptyStudy = {
-  mode: 'single' as 'single' | 'batch',
-  batchId: '',
-  startsOn: '',
-  endsOn: '',
-  subject: '',
-  terms: emptyTerms,
-};
 const empty: Draft = {
   fullName: '',
   phone: '',
@@ -274,16 +262,7 @@ export default function StudentsScreen() {
         setForm(undefined);
         return;
       }
-      if (study.mode === 'batch' && !study.batchId) throw new Error('Choose a batch.');
-      const choice: Enrollment =
-        study.mode === 'batch'
-          ? { batchId: study.batchId, joinedOn: study.startsOn }
-          : {
-              terms: termsFromDraft(study.terms),
-              title: study.subject.trim() || 'Tuition',
-              startsOn: study.startsOn,
-              endsOn: study.endsOn || null,
-            };
+      const choice = enrollmentFrom(study);
       // Fails before the student is saved, so a clash never leaves a half-made record.
       await database.prepareEnrollment('new-student', choice, profile.timezone);
       const id = await database.create(input);
@@ -423,18 +402,23 @@ export default function StudentsScreen() {
               )}
             </View>
             <View className="flex-row gap-2">
-              {(['Call', 'Message'] as const).map((action) => {
+              {(['Call', 'Message', 'WhatsApp'] as const).map((action) => {
                 const phone = selected.phone ?? info?.guardians.find((item) => item.phone)?.phone;
                 return (
                   <ActionTile
                     key={action}
-                    icon={action === 'Call' ? 'phone' : 'message'}
+                    icon={
+                      action === 'Call' ? 'phone' : action === 'Message' ? 'message' : 'whatsapp'
+                    }
                     title={action}
                     label={action + ' ' + selected.fullName}
                     disabled={!phone}
                     onPress={() =>
                       void Linking.openURL(
-                        (action === 'Call' ? 'tel:' : 'sms:') + phone!.replace(/[^\d+]/g, ''),
+                        // wa.me opens the chat in WhatsApp, or the browser when it is missing.
+                        action === 'WhatsApp'
+                          ? 'https://wa.me/' + whatsappNumber(phone!)
+                          : (action === 'Call' ? 'tel:' : 'sms:') + phone!.replace(/[^\d+]/g, ''),
                       ).catch(() => setError('This device cannot open that action.'))
                     }
                   />
@@ -499,6 +483,7 @@ export default function StudentsScreen() {
                       </View>
                     ))}
                 </Group>
+                <TuitionPanel studentId={selected.id} locked={selected.status === 'archived'} />
                 <Group>
                   {(['homework', 'progress'] as const).map((screen) => (
                     <NavRow
@@ -861,72 +846,7 @@ export default function StudentsScreen() {
               <Text className="text-lg font-bold" style={{ color: palette.text }}>
                 Tuition
               </Text>
-              <Segmented
-                value={study.mode}
-                onChange={(mode) => setStudy((previous) => ({ ...previous, mode }))}
-                options={[
-                  { value: 'single', label: 'Single' },
-                  { value: 'batch', label: 'Batch' },
-                ]}
-              />
-              {study.mode === 'batch' && (
-                <>
-                  {batches.length ? (
-                    <View className="flex-row flex-wrap gap-2">
-                      {batches.map((batch) => (
-                        <Choice
-                          key={batch.id}
-                          title={batch.name}
-                          selected={study.batchId === batch.id}
-                          disabled={busy}
-                          onPress={() =>
-                            setStudy((previous) => ({ ...previous, batchId: batch.id }))
-                          }
-                        />
-                      ))}
-                    </View>
-                  ) : (
-                    <>
-                      <Text style={{ color: palette.secondary }}>No batches yet.</Text>
-                      <Choice
-                        title="Create a batch"
-                        onPress={() => router.navigate('/workspace/batches')}
-                      />
-                    </>
-                  )}
-                  <Text className="text-xs" style={{ color: palette.secondary }}>
-                    Fee, payment type and class time come from the batch.
-                  </Text>
-                </>
-              )}
-              <DateField
-                label={study.mode === 'batch' ? 'Joining date' : 'First date'}
-                value={study.startsOn}
-                disabled={busy}
-                change={(startsOn) => setStudy((previous) => ({ ...previous, startsOn }))}
-              />
-              {study.mode === 'single' && (
-                <>
-                  <DateField
-                    label="Last date (optional)"
-                    value={study.endsOn}
-                    optional
-                    disabled={busy}
-                    change={(endsOn) => setStudy((previous) => ({ ...previous, endsOn }))}
-                  />
-                  <Field
-                    label="Subject (optional)"
-                    value={study.subject}
-                    disabled={busy}
-                    change={(subject) => setStudy((previous) => ({ ...previous, subject }))}
-                  />
-                  <TermsFields
-                    value={study.terms}
-                    disabled={busy}
-                    change={(terms) => setStudy((previous) => ({ ...previous, terms }))}
-                  />
-                </>
-              )}
+              <StudyFields value={study} change={setStudy} batches={batches} disabled={busy} />
             </View>
           )}
         </View>

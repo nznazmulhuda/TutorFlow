@@ -1,5 +1,10 @@
 import { expect, test } from 'vitest';
-import { dashboardAgenda, summarizeInvoiceBalances } from './dashboard.ts';
+import {
+  countClasses,
+  dashboardAgenda,
+  summarizeInvoiceBalances,
+  upcomingClasses,
+} from './dashboard.ts';
 import { weeklyScheduleInput } from './scheduling.ts';
 
 const timezone = 'Asia/Dhaka';
@@ -64,6 +69,35 @@ test('uses only the replacement start and original identity', () => {
   expect(dashboardAgenda([rule], moves, [], today, timezone, startsAt + 1)[0]?.status).toBe(
     'awaiting-result',
   );
+});
+
+test('lists single students one by one and a batch once, today first and then the next class', () => {
+  const alone = { ...rule, id: 'alone', studentId: 'solo', title: 'Biology', weekdays: [3, 5] };
+  const inBatch = ['a', 'b', 'paused'].map((studentId) => ({
+    ...rule,
+    id: 'rule-' + studentId,
+    studentId,
+    title: 'SSC Physics',
+    batchId: 'ssc',
+  }));
+  const rules = [alone, ...inBatch];
+  const active = new Set(['solo', 'a', 'b']);
+  const open = upcomingClasses(rules, [], [], today, timezone, now, active);
+  expect(open.singles.map((row) => [row.studentId, row.localDate])).toEqual([['solo', today]]);
+  expect(open.batches).toMatchObject([
+    { batchId: 'ssc', title: 'SSC Physics', studentCount: 2, localDate: today },
+  ]);
+  expect(countClasses(dashboardAgenda(rules, [], [], today, timezone, now))).toBe(2);
+
+  const taught = rules.map((item) => ({
+    ...cancelled,
+    scheduleId: item.id,
+    studentId: item.studentId,
+    title: item.title,
+  }));
+  const later = upcomingClasses(rules, [], taught, today, timezone, now, active);
+  expect(later.singles.map((row) => row.localDate)).toEqual(['2026-12-11']);
+  expect(later.batches).toEqual([]);
 });
 
 test('renders schedule dates in the profile timezone and sums balances exactly', () => {

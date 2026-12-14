@@ -4,6 +4,7 @@ import { attendanceOutcomes, type AttendanceInput } from '@tutorflow/validation'
 import { MainButton } from '../auth/auth-controls';
 import { Icon } from '../workspace/icon';
 import { useAppearance } from '../workspace/appearance';
+import { Group, ToggleRow } from '../ui/kit';
 
 export const outcomeLabels = {
   completed: 'Completed',
@@ -16,11 +17,13 @@ export function AttendancePanel({
   plannedMinutes,
   onSave,
   onClose,
+  countAbsent,
 }: {
   startsAt: number;
   plannedMinutes: number;
   onSave: (outcome: AttendanceInput) => Promise<void>;
   onClose: () => void;
+  countAbsent: boolean;
 }) {
   const { palette } = useAppearance();
   const started = Date.now() >= startsAt;
@@ -31,6 +34,9 @@ export function AttendancePanel({
   const [topic, setTopic] = useState('');
   const [notes, setNotes] = useState('');
   const [homework, setHomework] = useState('');
+  const [chosen, setChosen] = useState<boolean>();
+  // A missed class follows the agreement; a cancelled one is not counted unless chosen.
+  const counted = chosen ?? (status === 'absent' && countAbsent);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -41,7 +47,7 @@ export function AttendancePanel({
       await onSave(
         status === 'completed'
           ? { status, actualDurationMinutes: Number(minutes), topic, notes, homework }
-          : { status, notes },
+          : { status, notes, counted },
       );
       onClose();
     } catch (reason) {
@@ -82,7 +88,10 @@ export function AttendancePanel({
               accessibilityState={{ selected: status === item }}
               disabled={busy}
               className="min-h-11 flex-row items-center gap-1.5 rounded-full border px-3"
-              onPress={() => setStatus(item)}
+              onPress={() => {
+                setStatus(item);
+                setChosen(undefined);
+              }}
               style={{
                 borderColor: status === item ? palette.accent : palette.border,
                 backgroundColor: status === item ? palette.accent + '26' : palette.background,
@@ -97,6 +106,18 @@ export function AttendancePanel({
             </Pressable>
           ))}
       </View>
+      {status !== 'completed' && (
+        <Group>
+          <ToggleRow
+            title="Count this class for payment"
+            detail="Off keeps it open. Use Reschedule to teach it another day."
+            label="Count this class for payment"
+            value={counted}
+            onChange={setChosen}
+            disabled={busy}
+          />
+        </Group>
+      )}
       {fields.map(({ label, value, set, max }) => (
         <View key={label} className="gap-1">
           <Text style={{ color: palette.text }}>{label}</Text>

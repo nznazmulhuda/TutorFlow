@@ -1,9 +1,20 @@
 import { appSchema, Database, Model, tableSchema } from '@nozbe/watermelondb';
-import { batchInput, type BatchInput } from '@tutorflow/validation';
+import { batchInput, type BatchInput, type TeachingTerms } from '@tutorflow/validation';
 import { workspaceAdapter } from '../db/workspace-adapter';
 
 export type LocalBatch = BatchInput & { id: string };
-export type BatchMember = { batchId: string; studentId: string; joinedOn: string };
+/** One tuition of one student: in a batch, or alone on their own terms. */
+export type BatchMember = {
+  id: string;
+  studentId: string;
+  batchId?: string;
+  title: string;
+  joinedOn: string;
+  endedOn?: string;
+  discountMinor?: number;
+  /** Only for a student outside a batch; a batch member follows the batch. */
+  terms?: TeachingTerms;
+};
 
 const table = (name: string) =>
   tableSchema({ name, columns: [{ name: 'snapshot', type: 'string' }] });
@@ -57,7 +68,10 @@ export function createBatchStore(name: string, reportIssue: (message: string) =>
   return {
     list,
     async listMembers() {
-      return (await members.query().fetch()).map((row) => row.read<BatchMember>());
+      return (await members.query().fetch()).map((row) => {
+        const saved = row.read<BatchMember>();
+        return { ...saved, id: saved.id ?? row.id.replace(':', '_') };
+      });
     },
     async create(id: string, values: BatchInput) {
       const batch = batchInput.parse(values);
@@ -78,9 +92,28 @@ export function createBatchStore(name: string, reportIssue: (message: string) =>
       await db.write(async () => {
         if (issue) throw new Error(issue);
         await members.create((draft) => {
-          draft._raw.id = member.batchId + ':' + member.studentId;
+          draft._raw.id = member.id;
           draft.write(member);
         });
+      });
+    },
+    async updateMember(member: BatchMember) {
+      await db.write(async () => {
+        if (issue) throw new Error(issue);
+        const rows = await members.query().fetch();
+        const row = rows.find(
+          (item) => (item.read<BatchMember>().id ?? item.id.replace(':', '_')) === member.id,
+        );
+        if (!row) throw new Error('That tuition no longer exists.');
+        await row.update((draft) => draft.write(member));
+      });
+    },
+    async updateTerms(id: string, terms: TeachingTerms) {
+      await db.write(async () => {
+        if (issue) throw new Error(issue);
+        const row = await batches.find(id);
+        const batch = batchInput.parse({ ...row.read<BatchInput>(), terms });
+        await row.update((draft) => draft.write(batch));
       });
     },
   };

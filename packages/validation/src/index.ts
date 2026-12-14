@@ -61,6 +61,7 @@ export * from './payment-ledger.ts';
 export * from './billing-export.ts';
 export * from './expenses.ts';
 export * from './dashboard.ts';
+export * from './phone.ts';
 export * from './homework.ts';
 export * from './syllabus.ts';
 export * from './exams.ts';

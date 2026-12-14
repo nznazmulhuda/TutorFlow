@@ -11,6 +11,10 @@ const plan = {
   dueAfterDays: z.number().int().min(0).max(366).default(0),
   /** Last day of the tuition. No later cycle or class is billed. */
   endsOn: enrollmentDate.optional(),
+  /** Each tuition of a student has its own chain of plan versions. */
+  enrollmentId: id.optional(),
+  /** Already taken off amountMinor; kept so the teacher can see it. */
+  discountMinor: minorUnits.optional(),
 };
 export const billingPlan = z.discriminatedUnion('kind', [
   z.strictObject({ ...plan, kind: z.literal('calendar-month') }),
@@ -66,7 +70,11 @@ export function monthlyBillingPeriod(
   };
 }
 
-export const billableClass = z.strictObject({ id, on: enrollmentDate });
+export const billableClass = z.strictObject({
+  id,
+  on: enrollmentDate,
+  enrollmentId: id.optional(),
+});
 
 export function classBillingPeriods(
   plan: Extract<BillingPlan, { kind: 'class-based' }>,
@@ -194,10 +202,11 @@ export function invoicesThrough(
   sessions: readonly z.input<typeof billableClass>[],
   through: string,
   pauses: readonly BillingPause[] = [],
+  /** Last day of each stopped tuition, by enrollment. */
+  ends: Readonly<Record<string, string>> = {},
 ): IssuedInvoice[] {
   id.parse(studentId);
   enrollmentDate.parse(through);
-  const versions = [...plans].sort((a, b) => a.startsOn.localeCompare(b.startsOn));
   const issued = alreadyIssued.filter((row) => row.studentId === studentId);
   const keys = new Set(issued.map((row) => row.key));
   const paused = pauses
@@ -205,42 +214,55 @@ export function invoicesThrough(
     .sort((a, b) => a.startsOn.localeCompare(b.startsOn));
   const consumed = new Set(issued.flatMap((row) => row.sessionIds));
   const candidates: IssuedInvoice[] = [];
-  for (const [index, plan] of versions.entries()) {
-    if (plan.startsOn > through) break;
-    const next = versions[index + 1];
-    const replaced =
-      next && next.startsOn <= through ? addCalendarDays(next.startsOn, -1) : through;
-    const limit =
-      plan.kind === 'class-based' && plan.endsOn && plan.endsOn < replaced ? plan.endsOn : replaced;
-    if (plan.kind === 'class-based') {
-      const periods = classBillingPeriods(
-        plan,
-        sessions.filter(
-          (row) =>
-            row.on <= limit &&
-            !consumed.has(row.id) &&
-            !paused.some((pause) => pause.startsOn <= row.on && row.on <= pause.endsOn),
-        ),
-      );
-      for (const period of periods) {
-        if (keys.has(period.key)) continue;
-        candidates.push(issuedInvoice.parse({ ...period, studentId, versionId: plan.versionId }));
-        keys.add(period.key);
-        for (const session of period.sessionIds) consumed.add(session);
+  const tuitions = new Set(plans.map((plan) => plan.enrollmentId ?? ''));
+  for (const tuition of tuitions) {
+    const versions = plans
+      .filter((plan) => (plan.enrollmentId ?? '') === tuition)
+      .sort((a, b) => a.startsOn.localeCompare(b.startsOn));
+    // With a single tuition every class counts, including ones saved before tuitions existed.
+    const own =
+      tuitions.size === 1
+        ? sessions
+        : sessions.filter((row) => (row.enrollmentId ?? '') === tuition);
+    const stopped = ends[tuition];
+    for (const [index, plan] of versions.entries()) {
+      if (plan.startsOn > through) break;
+      const next = versions[index + 1];
+      const replaced =
+        next && next.startsOn <= through ? addCalendarDays(next.startsOn, -1) : through;
+      const last =
+        stopped && (!plan.endsOn || stopped < plan.endsOn) ? stopped : (plan.endsOn ?? undefined);
+      if (plan.kind === 'class-based') {
+        const limit = last && last < replaced ? last : replaced;
+        const periods = classBillingPeriods(
+          plan,
+          own.filter(
+            (row) =>
+              row.on <= limit &&
+              !consumed.has(row.id) &&
+              !paused.some((pause) => pause.startsOn <= row.on && row.on <= pause.endsOn),
+          ),
+        );
+        for (const period of periods) {
+          if (keys.has(period.key)) continue;
+          candidates.push(issuedInvoice.parse({ ...period, studentId, versionId: plan.versionId }));
+          keys.add(period.key);
+          for (const session of period.sessionIds) consumed.add(session);
+        }
+        continue;
       }
-      continue;
-    }
 
-    // Do not issue a fractional cycle implicitly when a plan changes mid-period.
-    // Any agreed prorating belongs in a separate, explicit billing adjustment.
-    for (let cycle = 0; cycle <= 1200; cycle++) {
-      const period = monthlyBillingPeriod(plan, cycle);
-      if (period.closesOn > limit || (plan.endsOn && period.opensOn > plan.endsOn)) break;
-      if (keys.has(period.key) || fullyPaused(period.opensOn, period.closesOn, paused)) continue;
-      candidates.push(
-        issuedInvoice.parse({ ...period, studentId, versionId: plan.versionId, sessionIds: [] }),
-      );
-      keys.add(period.key);
+      // Do not issue a fractional cycle implicitly when a plan changes mid-period.
+      // Any agreed prorating belongs in a separate, explicit billing adjustment.
+      for (let cycle = 0; cycle <= 1200; cycle++) {
+        const period = monthlyBillingPeriod(plan, cycle);
+        if (period.closesOn > replaced || (last && period.opensOn > last)) break;
+        if (keys.has(period.key) || fullyPaused(period.opensOn, period.closesOn, paused)) continue;
+        candidates.push(
+          issuedInvoice.parse({ ...period, studentId, versionId: plan.versionId, sessionIds: [] }),
+        );
+        keys.add(period.key);
+      }
     }
   }
   return candidates;

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Pressable, ScrollView, Text } from 'react-native';
 import type { LocalStudent } from '../students/store';
 import { useAppearance } from '../workspace/appearance';
@@ -20,6 +20,14 @@ export function StudentPicker({
 }) {
   const { palette } = useAppearance();
   const router = useRouter();
+  // The chosen name must stay visible, or the teacher cannot tell whose records these are.
+  const row = useRef<ScrollView>(null);
+  const offsets = useRef(new Map<string, number>());
+  const reveal = (id: string) => {
+    const x = offsets.current.get(id);
+    if (x !== undefined) row.current?.scrollTo({ x: Math.max(0, x - 8), animated: false });
+  };
+  useEffect(() => reveal(selected), [selected]);
   useEffect(() => {
     if (requested) {
       if (!students.some((item) => item.id === requested)) return;
@@ -33,6 +41,7 @@ export function StudentPicker({
   if (!students.length) return null;
   return (
     <ScrollView
+      ref={row}
       horizontal
       keyboardShouldPersistTaps="handled"
       showsHorizontalScrollIndicator={false}
@@ -47,6 +56,10 @@ export function StudentPicker({
             accessibilityState={{ selected: active, disabled }}
             disabled={disabled}
             onPress={() => onChoose(item.id)}
+            onLayout={(event) => {
+              offsets.current.set(item.id, event.nativeEvent.layout.x);
+              if (active) reveal(item.id);
+            }}
             className="min-h-12 justify-center rounded-xl border px-3"
             style={{
               backgroundColor: palette.surface,

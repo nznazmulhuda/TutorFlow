@@ -17,6 +17,7 @@ import assetEyeOff from '../../assets/ui/eye-off.png';
 import assetCap from '../../assets/ui/cap.png';
 import assetPhone from '../../assets/ui/phone.png';
 import assetMessage from '../../assets/ui/message.png';
+import assetWhatsapp from '../../assets/ui/whatsapp.png';
 import assetEdit from '../../assets/ui/edit.png';
 
 // Local vector-derived assets work offline and in the installed dev client.
@@ -39,6 +40,7 @@ const icons = {
   cap: assetCap,
   phone: assetPhone,
   message: assetMessage,
+  whatsapp: assetWhatsapp,
   edit: assetEdit,
 };
 export type IconName = keyof typeof icons;

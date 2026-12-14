@@ -13,6 +13,8 @@ export const attendanceInput = z.discriminatedUnion('status', [
   }),
   z.strictObject({
     status: z.enum(['absent', 'cancelled']),
+    /** The teacher counts this class for payment although it was not taught. */
+    counted: z.boolean().optional(),
     notes: z.string().trim().max(2000).default(''),
   }),
 ]);
@@ -33,6 +35,11 @@ export const classSnapshot = z.strictObject({
   outcome: attendanceInput,
 });
 export type ClassSnapshot = z.output<typeof classSnapshot>;
+
+/** Taught classes always count; missed or cancelled ones only when the teacher says so. */
+export function countsAsClass(outcome: Attendance) {
+  return outcome.status === 'completed' || !!outcome.counted;
+}
 
 export function canRecordAttendance(outcome: Attendance, startsAt: number, now: number) {
   return outcome.status === 'cancelled' || now >= startsAt;

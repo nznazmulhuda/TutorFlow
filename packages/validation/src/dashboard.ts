@@ -21,6 +21,7 @@ export type DashboardClass = {
   title: string;
   status: ClassSnapshot['outcome']['status'] | 'scheduled' | 'awaiting-result';
   replacement?: Move['kind'];
+  batchId?: string;
 };
 
 export function dashboardAgenda(
@@ -49,6 +50,7 @@ export function dashboardAgenda(
       key,
       title: rule.title,
       studentId: rule.studentId,
+      batchId: rule.batchId,
       startsAt,
       status: startsAt > now ? 'scheduled' : 'awaiting-result',
       replacement,
@@ -87,11 +89,61 @@ export function dashboardAgenda(
       startsAt: result.startsAt,
       title: result.title,
       studentId: result.studentId,
+      batchId: byRule.get(result.scheduleId)?.batchId,
       status: result.outcome.status,
       replacement: kindByKey.get(key),
     });
   }
   return [...rows.values()].sort((a, b) => a.startsAt - b.startsAt || a.key.localeCompare(b.key));
+}
+
+export type UpcomingClass = DashboardClass & { localDate: string };
+export type UpcomingBatchClass = UpcomingClass & { batchId: string; studentCount: number };
+
+/** How many classes are taught, where a batch taught together is one class. */
+export function countClasses(rows: readonly DashboardClass[]) {
+  return new Set(rows.map((row) => (row.batchId ? row.batchId + '@' + row.startsAt : row.key)))
+    .size;
+}
+
+/**
+ * What is still to be taught: every open class of today, or else the next one within a week.
+ * Students taught alone are listed one by one; a batch is one row for all its students.
+ */
+export function upcomingClasses(
+  rules: readonly Rule[],
+  moves: readonly Move[],
+  results: readonly ClassSnapshot[],
+  today: string,
+  timezone: string,
+  now: number,
+  activeStudents: ReadonlySet<string>,
+): { singles: UpcomingClass[]; batches: UpcomingBatchClass[] } {
+  const singles: UpcomingClass[] = [];
+  const batches = new Map<string, UpcomingBatchClass>();
+  const settled = new Set<string>();
+  for (let offset = 0; offset < 7; offset++) {
+    const localDate = addCalendarDays(today, offset);
+    const found = new Set<string>();
+    for (const row of dashboardAgenda(rules, moves, results, localDate, timezone, now)) {
+      if (row.status !== 'scheduled' && row.status !== 'awaiting-result') continue;
+      if (!activeStudents.has(row.studentId)) continue;
+      const { batchId } = row;
+      const group = batchId ? 'batch:' + batchId : 'single:' + row.studentId + ':' + row.title;
+      if (settled.has(group)) continue;
+      found.add(group);
+      if (!batchId) {
+        singles.push({ ...row, localDate });
+        continue;
+      }
+      const key = batchId + '@' + row.startsAt;
+      const shared = batches.get(key);
+      if (shared) shared.studentCount++;
+      else batches.set(key, { ...row, key, batchId, localDate, studentCount: 1 });
+    }
+    for (const group of found) settled.add(group);
+  }
+  return { singles, batches: [...batches.values()] };
 }
 
 export function summarizeInvoiceBalances(

@@ -20,10 +20,12 @@ import { createSyllabusStore } from '../academics/syllabus-store';
 import { createHomeworkStore } from '../academics/homework-store';
 import { createBillingStore } from '../billing/store';
 import { workspaceAdapter } from '../db/workspace-adapter';
-import { createBatchStore } from '../batches/store';
+import { createBatchStore, type BatchMember } from '../batches/store';
 import { randomUUID } from 'expo-crypto';
 import {
   batchInput,
+  classProgress,
+  countsAsClass,
   planFromTerms,
   scheduleFromTerms,
   teachingTerms,
@@ -52,8 +54,10 @@ import {
 } from '@tutorflow/validation';
 
 export type Enrollment =
-  | { batchId: string; joinedOn: string }
+  | { batchId: string; joinedOn: string; discountMinor?: number }
   | { terms: TeachingTerms; title: string; startsOn: string; endsOn: string | null };
+
+export type Tuition = BatchMember & { terms: TeachingTerms };
 
 type Status = (typeof studentStatuses)[number];
 type Input = ReturnType<typeof studentCreate.parse>;
@@ -287,6 +291,34 @@ function createStudentStore(name: string) {
       throw new Error('Restore this student before making changes.');
   }
 
+  async function tuitions(studentId?: string): Promise<Tuition[]> {
+    const groups = new Map((await batches().list()).map((item) => [item.id, item]));
+    return (await batches().listMembers())
+      .filter((item) => !studentId || item.studentId === studentId)
+      .flatMap((item) => {
+        const batch = item.batchId ? groups.get(item.batchId) : undefined;
+        const terms = batch?.terms ?? item.terms;
+        return terms ? [{ ...item, title: item.title ?? batch?.name ?? 'Tuition', terms }] : [];
+      });
+  }
+
+  async function countedClasses(studentId: string) {
+    const owner = new Map(
+      (await schedules().list(studentId)).map((rule) => [rule.id, rule.enrollmentId]),
+    );
+    return (await schedules().listStudentAttendance(studentId))
+      .filter((row) => countsAsClass(row.outcome))
+      .map((row) => {
+        const enrollmentId = owner.get(row.scheduleId);
+        return {
+          // A replacement keeps the original identity, so one lesson is never billed twice.
+          id: row.scheduleId + '_' + (row.originalLocalDate ?? row.localDate),
+          on: row.localDate,
+          ...(enrollmentId ? { enrollmentId } : {}),
+        };
+      });
+  }
+
   async function linkedGuardian(studentId: string, linkId: string) {
     const link = await links.find(linkId);
     if (link.studentId !== studentId)
@@ -516,10 +548,21 @@ function createStudentStore(name: string) {
       return billing().readMonthlyFinancialReports(months);
     },
     async readOutstandingBalances(today: string) {
+      await this.catchUpActive(today);
       return billing().readOutstandingBalances(today);
     },
     async dashboardBalances(today: string) {
+      await this.catchUpActive(today);
       return billing().dashboardBalances(today);
+    },
+    /** Issues what is due for every student, so totals are right before anyone is opened. */
+    async catchUpActive(today: string) {
+      for (const student of await this.list()) {
+        // Pausing a student does not pause billing; only an archived record is left alone.
+        if (student.status === 'archived') continue;
+        // One student's bad record must not hide everyone else's balance.
+        await this.catchUpInvoices(student.id, today).catch(() => {});
+      }
     },
     async listExpenses() {
       return billing().listExpenses();
@@ -578,15 +621,11 @@ function createStudentStore(name: string) {
     async catchUpInvoices(studentId: string, today: string) {
       const result = await studentSync.write(async () => {
         await requireEditable(studentId);
-        const classes = await schedules().listStudentAttendance(studentId);
-        const eligible = classes
-          .filter((row) => row.outcome.status === 'completed')
-          .map((row) => ({
-            // A replacement uses the original occurrence identity to avoid billing the same lesson twice.
-            id: row.scheduleId + '_' + (row.originalLocalDate ?? row.localDate),
-            on: row.localDate,
-          }));
-        return billing().catchUp(studentId, eligible, today);
+        const eligible = await countedClasses(studentId);
+        const ends: Record<string, string> = {};
+        for (const item of await tuitions(studentId))
+          if (item.endedOn) ends[item.id] = item.endedOn;
+        return billing().catchUp(studentId, eligible, today, ends);
       });
       if (result.created) notifyBillingChange();
       return result.invoices;
@@ -636,7 +675,18 @@ function createStudentStore(name: string) {
       // Serializes schedule creation against archiving the same student.
       const result = await studentSync.write(async () => {
         await requireEditable(values.studentId);
-        return schedules().create(values, timezone);
+        if (values.enrollmentId) return schedules().create(values, timezone);
+        const open = (await tuitions(values.studentId)).filter((item) => !item.endedOn);
+        const match =
+          open.find((item) => item.title === values.title) ??
+          open.find((item) => item.terms.timing.type === 'flexible') ??
+          (open.length === 1 ? open[0] : undefined);
+        return schedules().create(
+          match
+            ? { ...values, enrollmentId: match.id, countAbsent: match.terms.countAbsent }
+            : values,
+          timezone,
+        );
       });
       notifySchedulingChange();
       return result;
@@ -674,49 +724,173 @@ function createStudentStore(name: string) {
       }
       return batches().create(id, batch);
     },
+    listTuitions: tuitions,
+    /** Counted classes of each tuition that promises a number per month. */
+    async readClassProgress(studentId: string, today: string) {
+      const [all, counted] = await Promise.all([tuitions(studentId), countedClasses(studentId)]);
+      return new Map(
+        all.flatMap((item) => {
+          const perMonth = item.terms.classesPerMonth;
+          if (!perMonth) return [];
+          const dates = counted
+            .filter((row) => all.length === 1 || row.enrollmentId === item.id)
+            .map((row) => row.on);
+          return [[item.id, classProgress(perMonth, item.joinedOn, today, dates)] as const];
+        }),
+      );
+    },
     /** Creates the student's billing plan and class routine from a batch or their own terms. */
     async enroll(studentId: string, choice: Enrollment, timezone: string) {
       const prepared = await this.prepareEnrollment(studentId, choice, timezone);
       await this.addBillingPlan(studentId, prepared.plan);
       if (prepared.schedule) await this.createSchedule(prepared.schedule, timezone);
-      if (prepared.member) await batches().addMember(prepared.member);
+      await batches().addMember(prepared.member);
+      await this.refreshFee(studentId, prepared.plan.startsOn);
+    },
+    /** Shows the sum of the monthly fees the student currently pays. */
+    async refreshFee(studentId: string, startsOn: string) {
+      const monthly = (await tuitions(studentId)).filter(
+        (item) => !item.endedOn && item.terms.payment.kind !== 'class-based',
+      );
+      const total = monthly.reduce(
+        (sum, item) => sum + item.terms.payment.amountMinor - (item.discountMinor ?? 0),
+        0,
+      );
       await studentSync.write(async () => {
         const model = await records.find(studentId);
-        await model.update((draft) =>
-          draft.setFee(
-            prepared.plan.kind === 'class-based' ? null : prepared.plan.amountMinor,
-            prepared.plan.startsOn,
-          ),
-        );
+        await model.update((draft) => draft.setFee(monthly.length ? total : null, startsOn));
       });
     },
     /** Checks everything that can fail before anything is written. */
     async prepareEnrollment(studentId: string, choice: Enrollment, timezone: string) {
       ensureWritable();
+      const id = randomUUID();
       let terms: TeachingTerms;
       let shape: { title: string; startsOn: string; endsOn: string | null; batchId?: string };
-      let member: { batchId: string; studentId: string; joinedOn: string } | undefined;
+      let member: BatchMember;
       if ('batchId' in choice) {
         const batch = (await batches().list()).find((item) => item.id === choice.batchId);
         if (!batch) throw new Error('Choose a batch.');
-        if ((await batches().listMembers()).some((item) => item.studentId === studentId))
-          throw new Error('This student is already in a batch.');
+        const joined = (await batches().listMembers()).some(
+          (item) => item.studentId === studentId && item.batchId === batch.id && !item.endedOn,
+        );
+        if (joined) throw new Error('This student is already in this batch.');
         const startsOn = choice.joinedOn > batch.startsOn ? choice.joinedOn : batch.startsOn;
         if (batch.endsOn && startsOn > batch.endsOn)
           throw new Error('This batch ends before the joining date.');
         terms = batch.terms;
         shape = { title: batch.name, startsOn, endsOn: batch.endsOn, batchId: batch.id };
-        member = { batchId: batch.id, studentId, joinedOn: choice.joinedOn };
+        member = {
+          id,
+          studentId,
+          batchId: batch.id,
+          title: batch.name,
+          joinedOn: startsOn,
+          ...(choice.discountMinor ? { discountMinor: choice.discountMinor } : {}),
+        };
       } else {
         terms = teachingTerms.parse(choice.terms);
         shape = { title: choice.title, startsOn: choice.startsOn, endsOn: choice.endsOn };
+        member = { id, studentId, title: choice.title, joinedOn: choice.startsOn, terms };
       }
       if (shape.endsOn && shape.endsOn < shape.startsOn)
         throw new Error('The last date must be on or after the first date.');
-      const plan = planFromTerms(terms, randomUUID(), shape.startsOn, shape.endsOn);
-      const schedule = scheduleFromTerms(terms, { studentId, ...shape });
+      const plan = planFromTerms(terms, randomUUID(), shape.startsOn, shape.endsOn, {
+        enrollmentId: id,
+        discountMinor: member.discountMinor ?? 0,
+      });
+      const schedule = scheduleFromTerms(terms, { studentId, ...shape, enrollmentId: id });
       if (schedule) await schedules().assertFree(schedule, timezone);
       return { plan, schedule, member };
+    },
+    /** Stops a tuition: no class after the last day, and no billing cycle that starts later. */
+    async endTuition(tuitionId: string, lastDay: string) {
+      ensureWritable();
+      const item = (await tuitions()).find((row) => row.id === tuitionId);
+      if (!item) throw new Error('That tuition no longer exists.');
+      if (lastDay < item.joinedOn) throw new Error('The last day is before the joining date.');
+      await studentSync.write(async () => schedules().endRoutines(item.id, lastDay));
+      const { terms, ...saved } = item;
+      await batches().updateMember({
+        ...saved,
+        endedOn: lastDay,
+        ...(item.batchId ? {} : { terms }),
+      });
+      await this.refreshFee(item.studentId, item.joinedOn);
+      notifySchedulingChange();
+    },
+    /** A new discount applies from a date; issued invoices stay as they are. */
+    async changeDiscount(tuitionId: string, discountMinor: number, from: string) {
+      const item = (await tuitions()).find((row) => row.id === tuitionId);
+      if (!item) throw new Error('That tuition no longer exists.');
+      // The last day of the tuition carries over to the new version.
+      const latest = (await billing().listPlans(item.studentId)).find(
+        (row) => row.enrollmentId === item.id,
+      );
+      const plan = planFromTerms(item.terms, randomUUID(), from, latest?.endsOn ?? null, {
+        enrollmentId: item.id,
+        discountMinor,
+      });
+      await this.addBillingPlan(item.studentId, plan);
+      const { terms, ...saved } = item;
+      await batches().updateMember({
+        ...saved,
+        discountMinor,
+        ...(item.batchId ? {} : { terms }),
+      });
+      await this.refreshFee(item.studentId, item.joinedOn);
+    },
+    /** New fee or class time for a batch, applied to every current member from a date. */
+    async updateBatch(batchId: string, values: TeachingTerms, from: string, timezone: string) {
+      ensureWritable();
+      const terms = teachingTerms.parse(values);
+      const batch = (await batches().list()).find((item) => item.id === batchId);
+      if (!batch) throw new Error('Choose a batch.');
+      const moved = JSON.stringify(batch.terms.timing) !== JSON.stringify(terms.timing);
+      const priced =
+        JSON.stringify(batch.terms.payment) !== JSON.stringify(terms.payment) ||
+        batch.terms.countAbsent !== terms.countAbsent;
+      const members = (await tuitions()).filter(
+        (item) => item.batchId === batchId && !item.endedOn,
+      );
+      const shape = (item: Tuition) => ({
+        studentId: item.studentId,
+        title: batch.name,
+        startsOn: from > item.joinedOn ? from : item.joinedOn,
+        endsOn: batch.endsOn,
+        batchId,
+        enrollmentId: item.id,
+      });
+      // Everything that can refuse is checked before the first record changes.
+      for (const item of members) {
+        const plans = (await billing().listPlans(item.studentId)).filter(
+          (plan) => plan.enrollmentId === item.id,
+        );
+        if (priced && plans.some((plan) => plan.startsOn >= shape(item).startsOn))
+          throw new Error('Choose a later date than the last change of this batch.');
+        const next = moved ? scheduleFromTerms(terms, shape(item)) : null;
+        if (next) await schedules().assertFree(next, timezone);
+      }
+      await batches().updateTerms(batchId, terms);
+      for (const item of members) {
+        const start = shape(item).startsOn;
+        if (priced)
+          await this.addBillingPlan(
+            item.studentId,
+            planFromTerms(terms, randomUUID(), start, batch.endsOn, {
+              enrollmentId: item.id,
+              discountMinor: item.discountMinor ?? 0,
+            }),
+          );
+        if (moved) {
+          await studentSync.write(async () =>
+            schedules().endRoutines(item.id, addCalendarDays(start, -1)),
+          );
+          const next = scheduleFromTerms(terms, shape(item));
+          if (next) await this.createSchedule(next, timezone);
+        }
+        await this.refreshFee(item.studentId, item.joinedOn);
+      }
     },
     async list() {
       const found = await records.query(Q.sortBy('full_name', Q.asc)).fetch();

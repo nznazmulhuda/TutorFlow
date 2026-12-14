@@ -4,6 +4,7 @@ import {
   billingSyncCollections,
   createWallClock,
   invoicesThrough,
+  countsAsClass,
   ledgerStatement,
   nextBillingPause,
   nextLedgerEvent,
@@ -194,9 +195,16 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
           if (version) throw new SyncConflict('BILLING_RECORD_IMMUTABLE');
           const book = impacted.get(wire.student_id)!;
           if (collection === 'local_billing_plans') {
+            const same = book.plans.filter(
+              (other) => other.enrollmentId === entry.value.enrollmentId,
+            );
+            const versions = new Set(same.map((other) => other.versionId));
             if (
-              book.plans.some((other) => other.startsOn >= entry.value.startsOn) ||
-              book.invoices.some((invoice) => invoice.closesOn >= entry.value.startsOn)
+              same.some((other) => other.startsOn >= entry.value.startsOn) ||
+              book.invoices.some(
+                (invoice) =>
+                  versions.has(invoice.versionId) && invoice.closesOn >= entry.value.startsOn,
+              )
             )
               throw new SyncConflict('BILLING_PLAN_DATE_CONFLICT');
           } else if (collection === 'local_billing_pauses') {
@@ -219,7 +227,7 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
             if (candidate.closesOn > today) throw new SyncConflict('BILLING_FUTURE_INVOICE');
             if (!sessions.has(wire.student_id)) {
               const { rows } = await query(sql`
-                SELECT child.wire FROM schedule_occurrence_sync_entries child
+                SELECT child.wire, schedule.rule FROM schedule_occurrence_sync_entries child
                 JOIN weekly_schedule_sync_entries schedule
                   ON schedule.tutor_id = child.tutor_id AND schedule.id = child.schedule_id
                 WHERE child.tutor_id = ${tutor} AND schedule.student_id = ${wire.student_id}
@@ -231,7 +239,8 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
                   const item = parseAttendanceRow(row.wire);
                   if (!item) throw new Error('BILLING_ATTENDANCE_STORAGE_INVALID');
                   const snapshot = item.snapshot;
-                  return snapshot.outcome.status === 'completed'
+                  const enrollmentId = (row.rule as { enrollmentId?: string }).enrollmentId;
+                  return countsAsClass(snapshot.outcome)
                     ? [
                         {
                           id:
@@ -239,6 +248,7 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
                             '_' +
                             (snapshot.originalLocalDate ?? snapshot.localDate),
                           on: snapshot.localDate,
+                          ...(enrollmentId ? { enrollmentId } : {}),
                         },
                       ]
                     : [];

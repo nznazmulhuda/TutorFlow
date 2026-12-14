@@ -14,6 +14,7 @@ import { WorkspacePage } from '../../src/workspace/page';
 
 type Tool = readonly [string, string, IconName];
 const groups: ReadonlyArray<readonly [string, ReadonlyArray<Tool>]> = [
+  ['Account', [['/workspace/profile', 'Teacher profile', 'students']]],
   [
     'Teaching',
     [

@@ -5,11 +5,13 @@ import { Pressable, Text, View } from 'react-native';
 import { MainButton } from '../../src/auth/auth-controls';
 import type { BatchMember, LocalBatch } from '../../src/batches/store';
 import {
+  draftFromTerms,
   emptyTerms,
   TermsFields,
   termsFromDraft,
   weekdayNames,
 } from '../../src/batches/terms-fields';
+import { discountMinorFrom } from '../../src/batches/study-fields';
 import { Choice, Field, taka } from '../../src/billing/controls';
 import { planNames } from '../../src/billing/forms';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
@@ -45,6 +47,12 @@ export default function BatchesScreen() {
   const [openId, setOpenId] = useState('');
   const [creating, setCreating] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState('');
+  const [discount, setDiscount] = useState('');
+  const [from, setFrom] = useState(today);
+  const [lastDay, setLastDay] = useState(today);
+  const [query, setQuery] = useState('');
   const [name, setName] = useState('');
   const [startsOn, setStartsOn] = useState(today);
   const [endsOn, setEndsOn] = useState('');
@@ -88,9 +96,14 @@ export default function BatchesScreen() {
   }
 
   const open = batches.find((batch) => batch.id === openId);
-  const inOpen = members.filter((member) => member.batchId === openId);
-  const taken = new Set(members.map((member) => member.studentId));
-  const available = students.filter((row) => row.status === 'active' && !taken.has(row.id));
+  const inOpen = members.filter((member) => member.batchId === openId && !member.endedOn);
+  const taken = new Set(inOpen.map((member) => member.studentId));
+  const available = students.filter(
+    (row) =>
+      row.status === 'active' &&
+      !taken.has(row.id) &&
+      row.fullName.toLowerCase().includes(query.trim().toLowerCase()),
+  );
   const byId = new Map(students.map((row) => [row.id, row]));
   const alert = !!error && (
     <Text accessibilityRole="alert" style={{ color: palette.danger }}>
@@ -100,15 +113,16 @@ export default function BatchesScreen() {
 
   return (
     <WorkspacePage
-      title={creating ? 'New batch' : (open?.name ?? 'Batches')}
+      title={creating ? 'New batch' : editing ? 'Fee and time' : (open?.name ?? 'Batches')}
       onBack={() => {
         setError('');
         if (creating) setCreating(false);
+        else if (editing) setEditing(false);
         else if (adding) setAdding(false);
         else if (open) setOpenId('');
         else goBack();
       }}
-      transitionKey={creating ? 'new' : openId || 'list'}
+      transitionKey={creating ? 'new' : editing ? 'edit' : openId || 'list'}
       floating={
         !creating &&
         !open && (
@@ -151,10 +165,34 @@ export default function BatchesScreen() {
               }
             />
           </>
+        ) : editing && open ? (
+          <>
+            {alert}
+            <MainButton
+              label={busy ? 'Saving…' : 'Save changes'}
+              disabled={busy}
+              onPress={() =>
+                void run(async () => {
+                  const store = await openStudentStore(tutorId);
+                  await store.updateBatch(open.id, termsFromDraft(terms), from, profile.timezone);
+                  setEditing(false);
+                })
+              }
+            />
+          </>
         ) : undefined
       }
     >
-      {creating ? (
+      {editing && open ? (
+        <View className="gap-3">
+          <Text style={{ color: palette.secondary }}>
+            Applies to every student of this batch from the date below. Issued invoices stay as they
+            are.
+          </Text>
+          <DateField label="From date" value={from} change={setFrom} disabled={busy} />
+          <TermsFields value={terms} change={setTerms} disabled={busy} />
+        </View>
+      ) : creating ? (
         <View className="gap-3">
           <Field label="Batch name" value={name} change={setName} disabled={busy} />
           <DateField label="First date" value={startsOn} change={setStartsOn} disabled={busy} />
@@ -181,6 +219,17 @@ export default function BatchesScreen() {
               detail={open.endsOn ? 'Until ' + readableDate(open.endsOn) : 'No last date'}
             />
           </Group>
+          <Choice
+            title="Change fee and class time"
+            onPress={() => {
+              const [year, month] = today.split('-').map(Number) as [number, number];
+              setError('');
+              setTerms(draftFromTerms(open.terms));
+              // A monthly fee changes cleanly at the start of a month.
+              setFrom(new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10));
+              setEditing(true);
+            }}
+          />
           <Text
             accessibilityRole="header"
             className="text-lg font-bold"
@@ -195,12 +244,45 @@ export default function BatchesScreen() {
             <Group>
               {inOpen.map((member) => (
                 <NavRow
-                  key={member.studentId}
+                  key={member.id}
                   title={byId.get(member.studentId)?.fullName ?? 'Student'}
-                  detail={'Joined ' + readableDate(member.joinedOn)}
+                  detail={
+                    'Joined ' +
+                    readableDate(member.joinedOn) +
+                    (member.discountMinor ? ' · discount ' + taka(member.discountMinor) : '')
+                  }
+                  label={'Remove ' + (byId.get(member.studentId)?.fullName ?? 'Student')}
+                  value="Remove"
+                  onPress={() => {
+                    setError('');
+                    setLastDay(today);
+                    setRemoving(member.id);
+                  }}
                 />
               ))}
             </Group>
+          )}
+          {inOpen.some((member) => member.id === removing) && (
+            <View className="gap-3">
+              <Text style={{ color: palette.text }}>
+                Remove{' '}
+                {byId.get(inOpen.find((member) => member.id === removing)!.studentId)?.fullName}?
+                Past classes and invoices are kept.
+              </Text>
+              <DateField label="Last day" value={lastDay} change={setLastDay} disabled={busy} />
+              <MainButton
+                label="Remove from batch"
+                disabled={busy}
+                onPress={() =>
+                  void run(async () => {
+                    const store = await openStudentStore(tutorId);
+                    await store.endTuition(removing, lastDay);
+                    setRemoving('');
+                  })
+                }
+              />
+              <Choice title="Keep" onPress={() => setRemoving('')} />
+            </View>
           )}
           {alert}
           {adding ? (
@@ -211,10 +293,16 @@ export default function BatchesScreen() {
                 change={setJoinedOn}
                 disabled={busy}
               />
+              <Field
+                label="Discount for this student (BDT, optional)"
+                value={discount}
+                change={setDiscount}
+                numeric
+                disabled={busy}
+              />
+              <Field label="Find a student" value={query} change={setQuery} disabled={busy} />
               {!available.length && (
-                <Text style={{ color: palette.secondary }}>
-                  Every active student is already in a batch.
-                </Text>
+                <Text style={{ color: palette.secondary }}>No other active student found.</Text>
               )}
               {available.map((student) => (
                 <Pressable
@@ -225,9 +313,14 @@ export default function BatchesScreen() {
                   onPress={() =>
                     void run(async () => {
                       const store = await openStudentStore(tutorId);
+                      const discountMinor = discountMinorFrom(discount);
                       await store.enroll(
                         student.id,
-                        { batchId: open.id, joinedOn },
+                        {
+                          batchId: open.id,
+                          joinedOn,
+                          ...(discountMinor ? { discountMinor } : {}),
+                        },
                         profile.timezone,
                       );
                       setAdding(false);
@@ -252,6 +345,8 @@ export default function BatchesScreen() {
                 onPress={() => {
                   setError('');
                   setJoinedOn(today);
+                  setDiscount('');
+                  setQuery('');
                   setAdding(true);
                 }}
               />
@@ -280,7 +375,10 @@ export default function BatchesScreen() {
                   icon="students"
                   title={batch.name}
                   detail={summary(batch)}
-                  value={String(members.filter((member) => member.batchId === batch.id).length)}
+                  value={String(
+                    members.filter((member) => member.batchId === batch.id && !member.endedOn)
+                      .length,
+                  )}
                   label={'Open batch ' + batch.name}
                   onPress={() => {
                     setError('');

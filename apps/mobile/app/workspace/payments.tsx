@@ -47,6 +47,15 @@ function StudentBilling({
   const [plans, setPlans] = useState<Awaited<ReturnType<Store['listBillingPlans']>>>([]);
   const [pauses, setPauses] = useState<Awaited<ReturnType<Store['listBillingPauses']>>>([]);
   const [statement, setStatement] = useState<Statement>();
+  const [titles, setTitles] = useState<Map<string, string>>(new Map());
+  useFocusEffect(
+    useCallback(() => {
+      void store.listTuitions(student.id).then(
+        (list) => setTitles(new Map(list.map((item) => [item.id, item.title]))),
+        () => {},
+      );
+    }, [store, student.id]),
+  );
   const [form, setForm] = useState<Form>();
   // Back closes an open form before it leaves the student.
   useHardwareBack(form ? () => setForm(undefined) : undefined);
@@ -104,7 +113,15 @@ function StudentBilling({
     }
   }
 
-  const activePlan = plans.find((item) => item.startsOn <= today);
+  /** Names the tuition of an invoice, so two invoices of the same month are told apart. */
+  const tuitionOf = (versionId: string) =>
+    titles.get(plans.find((item) => item.versionId === versionId)?.enrollmentId ?? '') ?? '';
+  // Plans are newest first, so the first started one of each tuition is current.
+  const current = new Map<string, (typeof plans)[number]>();
+  for (const item of plans) {
+    const key = item.enrollmentId ?? '';
+    if (item.startsOn <= today && !current.has(key)) current.set(key, item);
+  }
   const futurePlans = plans.filter((item) => item.startsOn > today);
   const events = [...(statement?.events ?? [])].sort((a, b) => b.on.localeCompare(a.on));
   const reversals = new Set(
@@ -212,11 +229,16 @@ function StudentBilling({
             </>
           )}
           <Card title="Billing plan">
-            <Text style={{ color: palette.text }}>
-              {activePlan
-                ? planNames[activePlan.kind] + ' · ' + taka(activePlan.amountMinor) + ' per cycle'
-                : 'No billing plan is active today.'}
-            </Text>
+            {!current.size && (
+              <Text style={{ color: palette.text }}>No billing plan is active today.</Text>
+            )}
+            {[...current].map(([key, item]) => (
+              <Text key={item.versionId} style={{ color: palette.text }}>
+                {titles.has(key) ? titles.get(key) + ': ' : ''}
+                {planNames[item.kind]} · {taka(item.amountMinor)} per cycle
+                {item.discountMinor ? ' (discount ' + taka(item.discountMinor) + ')' : ''}
+              </Text>
+            ))}
             {futurePlans.map((item) => (
               <Text key={item.versionId} style={{ color: palette.secondary }}>
                 From {readableDate(item.startsOn)}: {planNames[item.kind]} ·{' '}
@@ -235,7 +257,7 @@ function StudentBilling({
               </Text>
             )}
             <View className="flex-row flex-wrap gap-2">
-              {student.status !== 'archived' && (
+              {student.status !== 'archived' && !titles.size && (
                 <Choice
                   title={plans.length ? 'Add plan version' : 'Set up billing plan'}
                   selected={!!statement && !plans.length}
@@ -355,6 +377,7 @@ function StudentBilling({
                   style={{ borderColor: palette.border }}
                 >
                   <Text className="font-semibold" style={{ color: palette.text }}>
+                    {tuitionOf(invoice.versionId) ? tuitionOf(invoice.versionId) + ' · ' : ''}
                     {readableDate(invoice.opensOn)} – {readableDate(invoice.closesOn)}
                   </Text>
                   <Text

@@ -123,8 +123,26 @@ export function createWeeklyScheduleSyncRepository(connection: SyncConnection) {
           const next = parseWeeklyScheduleRow(item)!;
           const prior = known.get(item.id);
           if (prior) {
-            if (prior.wire.rule !== item.rule || prior.wire.student_id !== item.student_id)
+            if (prior.wire.student_id !== item.student_id)
               throw new SyncConflict('SCHEDULE_RULE_IMMUTABLE');
+            if (prior.wire.rule === item.rule) continue;
+            // A stopped tuition may bring the last date closer; nothing else can change.
+            const { endsOn: before, ...kept } = prior.rule;
+            const { endsOn: after, ...sent } = next.rule;
+            if (
+              JSON.stringify(kept) !== JSON.stringify(sent) ||
+              !after ||
+              (before && after > before)
+            )
+              throw new SyncConflict('SCHEDULE_RULE_IMMUTABLE');
+            await query(sql`
+              UPDATE weekly_schedule_sync_entries SET rule = ${item.rule}::jsonb
+               WHERE tutor_id = ${tutor} AND id = ${item.id}
+            `);
+            const stored = await versionFor(query, tutor, collection, item.id);
+            await recordVersion(query, tutor, collection, item.id, revision, false, stored);
+            known.set(item.id, next);
+            changed = true;
             continue;
           }
           const version = await versionFor(query, tutor, collection, item.id);

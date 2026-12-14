@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { batchInput, planFromTerms, scheduleFromTerms } from './batches.ts';
+import { batchInput, classProgress, planFromTerms, scheduleFromTerms } from './batches.ts';
 import { invoicesThrough } from './billing.ts';
 import { weeklyDhakaRulesOverlap } from './scheduling-sync.ts';
 
@@ -56,4 +56,32 @@ test('billing stops after the last date of the tuition', () => {
   expect(
     invoicesThrough('a', [perClass], [], sessions, '2026-06-30').flatMap((row) => row.sessionIds),
   ).toEqual(['x']);
+});
+
+test('each tuition of a student is billed on its own, with its discount', () => {
+  const first = planFromTerms(batch.terms, 'v1', '2026-01-01', null, { enrollmentId: 'e1' });
+  const second = planFromTerms(batch.terms, 'v2', '2026-01-15', null, {
+    enrollmentId: 'e2',
+    discountMinor: 25000,
+  });
+  const issued = invoicesThrough('a', [first, second], [], [], '2026-02-28');
+  expect(issued.map((row) => [row.versionId, row.amountMinor])).toEqual([
+    ['v1', 100000],
+    ['v1', 100000],
+    ['v2', 75000],
+    ['v2', 75000],
+  ]);
+  const stopped = invoicesThrough('a', [first, second], [], [], '2026-02-28', [], {
+    e1: '2026-01-20',
+  });
+  expect(stopped.filter((row) => row.versionId === 'v1')).toHaveLength(1);
+});
+
+test('counted classes carry what earlier months still owe', () => {
+  const dates = ['2026-02-02', '2026-02-04', '2026-03-02'];
+  expect(classProgress(3, '2026-01-20', '2026-03-10', dates)).toEqual({
+    thisMonth: 1,
+    target: 3,
+    owed: 1,
+  });
 });

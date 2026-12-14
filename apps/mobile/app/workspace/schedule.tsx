@@ -54,21 +54,28 @@ export default function ScheduleScreen() {
     compose,
     session: requestedSession,
     student: requestedStudent,
-  } = useLocalSearchParams<{ compose?: string; session?: string; student?: string }>();
+    day: requestedDay,
+  } = useLocalSearchParams<{
+    compose?: string;
+    session?: string;
+    student?: string;
+    /** The date to open, alone or with the session taught on it. */
+    day?: string;
+  }>();
   const timezone = profile.timezone;
   const today = createWallClock(timezone).dateAt(Date.now());
   const [selected, setSelected] = useState(today);
   const [adding, setAdding] = useState(false);
   const [once, setOnce] = useState(false);
   useEffect(() => {
-    if (!requestedSession) return;
+    if (!requestedSession && !requestedDay) return;
     setAdding(false);
     setAttendanceKey('');
     setMoveKey('');
-    setSelected(today);
-    setSessionKey(requestedSession + ':active');
-    router.setParams({ session: '' });
-  }, [requestedSession, router, today]);
+    setSelected(requestedDay || today);
+    setSessionKey(requestedSession ? requestedSession + ':active' : '');
+    router.setParams({ session: '', day: '' });
+  }, [requestedSession, requestedDay, router, today]);
   useEffect(() => {
     if (compose !== '1' && compose !== 'once') return;
     setOnce(compose === 'once');
@@ -204,11 +211,52 @@ export default function ScheduleScreen() {
     })
     .sort(
       (a, b) =>
-        a.startsAt - b.startsAt || (a.rule.batchId ?? '').localeCompare(b.rule.batchId ?? ''),
+        a.startsAt - b.startsAt ||
+        (a.rule.batchId ?? '').localeCompare(b.rule.batchId ?? '') ||
+        (names.get(a.rule.studentId) ?? '').localeCompare(names.get(b.rule.studentId) ?? ''),
     );
   const batchSize = (row: AgendaRow) =>
     next.filter((item) => item.rule.batchId === row.rule.batchId && item.startsAt === row.startsAt)
       .length;
+
+  /** The students of one batch class who have no saved result yet. */
+  const unmarked = (row: AgendaRow) =>
+    next.filter(
+      (item) =>
+        item.rule.batchId === row.rule.batchId &&
+        item.startsAt === row.startsAt &&
+        !item.replacedOriginal &&
+        !byOccurrence.get(item.rule.id + ':' + item.originalDate),
+    );
+
+  async function markPresent(rows: AgendaRow[]) {
+    setProblem('');
+    setSaving(true);
+    try {
+      const store = await openStudentStore(tutorId);
+      for (const row of rows) {
+        const saved = await store.recordAttendance(
+          row.rule.id,
+          row.originalDate,
+          {
+            status: 'completed',
+            actualDurationMinutes: row.rule.durationMinutes,
+            topic: '',
+            notes: '',
+            homework: '',
+          },
+          row.startsAt,
+        );
+        setHistory((previous) => [saved, ...previous]);
+      }
+      confirmLocalSave();
+      setMessage(rows.length + ' students marked present.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not save attendance.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const session = next.find(
     (row) =>
@@ -431,6 +479,20 @@ export default function ScheduleScreen() {
                           {rule.title} · batch of {batchSize(row)}
                         </Text>
                       )}
+                      {newBatch && startsAt <= Date.now() && unmarked(row).length > 0 && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={'Mark all present in ' + rule.title}
+                          disabled={saving}
+                          onPress={() => void markPresent(unmarked(row))}
+                          className="min-h-11 items-center justify-center rounded-lg border"
+                          style={{ borderColor: palette.accent }}
+                        >
+                          <Text className="font-semibold" style={{ color: palette.accent }}>
+                            Mark all present
+                          </Text>
+                        </Pressable>
+                      )}
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={'Open class session: ' + rule.title}
@@ -513,6 +575,7 @@ export default function ScheduleScreen() {
                         key={key}
                         startsAt={startsAt}
                         plannedMinutes={rule.durationMinutes}
+                        countAbsent={rule.countAbsent ?? true}
                         onClose={() => setAttendanceKey('')}
                         onSave={async (values) => {
                           const store = await openStudentStore(tutorId);
@@ -539,6 +602,7 @@ export default function ScheduleScreen() {
                           const saved = await store.moveSchedule(rule.id, originalDate, values);
                           confirmLocalSave();
                           setReplacements((previous) => [...previous, saved]);
+                          setSessionKey(key + ':original');
                         }}
                       />
                     ) : null}

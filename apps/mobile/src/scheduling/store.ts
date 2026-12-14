@@ -249,8 +249,9 @@ export function createScheduleStore(name: string, reportIssue: (message: string)
         const slot = replacementOccurrence(parsed, rule, rule.timezone);
         if (!slot) throw new Error('That time is ambiguous because the clocks change.');
         const now = Date.now();
-        if (slot.startsAt < now || slot.startsAt === original.startsAt) {
-          throw new Error('Choose a different time in the future.');
+        const today = createWallClock(rule.timezone).dateAt(now);
+        if (parsed.localDate < today || slot.startsAt === original.startsAt) {
+          throw new Error('Choose a different time, today or later.');
         }
         // Compare UTC intervals for each schedule's own calendar, including neighboring days.
         const rules = await records.query().fetch();
@@ -315,6 +316,20 @@ export function createScheduleStore(name: string, reportIssue: (message: string)
         };
         await replacements.create((record) => record.write(key, details));
         return details;
+      });
+    },
+    /** Stops the routines of one tuition after the given day. */
+    async endRoutines(enrollmentId: string, lastDay: string) {
+      return audited.write(async () => {
+        if (issue) throw new Error(issue);
+        for (const record of await records.query().fetch()) {
+          const { timezone, ...rule } = record.toSchedule();
+          Reflect.deleteProperty(rule, 'id');
+          if (rule.enrollmentId !== enrollmentId) continue;
+          const endsOn = lastDay < rule.startsOn ? rule.startsOn : lastDay;
+          if (rule.endsOn && rule.endsOn <= endsOn) continue;
+          await record.update((draft) => draft.writeRule({ ...rule, endsOn }, timezone));
+        }
       });
     },
     async listStudentAttendance(studentId: string) {

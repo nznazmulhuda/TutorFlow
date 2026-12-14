@@ -48,6 +48,7 @@ export function Receipt({
       <Text style={{ color: palette.secondary }}>
         {studentName} · {payment.on} · {payment.method}
       </Text>
+      <Text style={{ color: palette.secondary }}>Tutor: {tutorName}</Text>
       <Text style={{ color: palette.text }}>Received: {taka(payment.amountMinor)}</Text>
       <Text style={{ color: palette.secondary }}>
         Originally allocated: {taka(details.allocatedMinor)}

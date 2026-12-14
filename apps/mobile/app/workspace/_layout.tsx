@@ -15,6 +15,7 @@ import { ReminderSession } from '../../src/reminders/session';
 import { MainButton, TextAction } from '../../src/auth/auth-controls';
 import { WorkspaceContext, useWorkspaceAccess } from '../../src/workspace/access';
 import { useAppearance, WorkspaceAppearance } from '../../src/workspace/appearance';
+import { useTeacherDetails } from '../../src/workspace/teacher-details';
 
 const tabIcon =
   (name: IconName) =>
@@ -71,6 +72,7 @@ function WorkspaceTabs() {
           options={{ title: 'Payments', tabBarIcon: tabIcon('wallet') }}
         />
         <Tabs.Screen name="batches" options={{ href: null }} />
+        <Tabs.Screen name="profile" options={{ href: null }} />
         <Tabs.Screen name="homework" options={{ href: null }} />
         <Tabs.Screen name="syllabus" options={{ href: null }} />
         <Tabs.Screen name="exams" options={{ href: null }} />
@@ -88,6 +90,7 @@ export default function WorkspaceLayout() {
   const [retry, setRetry] = useState(0);
   const access = useWorkspaceAccess(retry);
   const router = useRouter();
+  const teacher = useTeacherDetails(access.state === 'ready' ? access.tutorId : '');
 
   if (access.state === 'onboarding') return <Redirect href="/sign-in" />;
   if (access.state === 'loading') return <Splash />;
@@ -106,7 +109,17 @@ export default function WorkspaceLayout() {
     );
   }
   return (
-    <WorkspaceContext.Provider value={access}>
+    <WorkspaceContext.Provider
+      value={{
+        ...access,
+        profile: {
+          ...access.profile,
+          displayName: teacher.details.name || access.profile.displayName,
+        },
+        details: teacher.details,
+        saveDetails: teacher.save,
+      }}
+    >
       <WorkspaceAppearance key={access.tutorId} tutorId={access.tutorId}>
         <ReminderSession />
         <WorkspaceLock key={access.tutorId}>

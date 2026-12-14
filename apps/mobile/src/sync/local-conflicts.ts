@@ -21,7 +21,12 @@ function identity(table: string, value: unknown): Identity | null {
   if (table === 'weekly_schedules') {
     const parsed = parseWeeklyScheduleRow(value);
     return parsed
-      ? { id: parsed.wire.id, key: parsed.wire.id, canonical: JSON.stringify(parsed.wire) }
+      ? {
+          id: parsed.wire.id,
+          key: parsed.wire.id,
+          // Another device may only have shortened the routine.
+          canonical: JSON.stringify({ ...parsed.rule, endsOn: null }),
+        }
       : null;
   }
   if (table === 'class_attendance' || table === 'class_replacements') {

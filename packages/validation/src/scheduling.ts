@@ -20,6 +20,13 @@ export const weeklyScheduleInput = z
       .string()
       .regex(/^[A-Za-z0-9_-]{1,64}$/)
       .optional(),
+    /** Which of the student's tuitions this routine belongs to. */
+    enrollmentId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .optional(),
+    /** Whether a class the student misses still counts towards payment. */
+    countAbsent: z.boolean().optional(),
   })
   .superRefine((schedule, context) => {
     if (new Set(schedule.weekdays).size !== schedule.weekdays.length) {

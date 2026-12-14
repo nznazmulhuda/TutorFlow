@@ -11,6 +11,7 @@ import { setBackgroundSyncEnabled } from '../sync/background';
 import { isDefinitelyOffline } from '../sync/connectivity';
 import { clearLocalReminders } from '../reminders/service';
 import { checkAborted } from './abort';
+import type { TeacherDetails } from './teacher-details';
 import { clearSavedProfile, getSavedProfile, saveVerifiedProfile } from './offline-profile';
 
 type Access =
@@ -26,7 +27,10 @@ type Access =
       signOut: () => Promise<void>;
     };
 
-type ReadyAccess = Extract<Access, { state: 'ready' }>;
+type ReadyAccess = Extract<Access, { state: 'ready' }> & {
+  details: TeacherDetails;
+  saveDetails: (next: TeacherDetails) => Promise<void>;
+};
 export const WorkspaceContext = createContext<ReadyAccess | null>(null);
 
 export function useWorkspace() {

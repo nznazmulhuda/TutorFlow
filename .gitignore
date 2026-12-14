@@ -16,3 +16,6 @@ apps/mobile/dist-profile-fixture/
 
 # Server-only Firebase credential exports
 /firebase-admin*.json
+
+# Screen recordings of phone tests, kept on this PC only
+/App Test Recordings/

@@ -1,6 +1,12 @@
-import { dashboardAgenda, createWallClock, type DashboardClass } from '@tutorflow/validation';
+import {
+  addCalendarDays,
+  countClasses,
+  createWallClock,
+  dashboardAgenda,
+  upcomingClasses,
+} from '@tutorflow/validation';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Choice, taka } from '../../src/billing/controls';
 import { openStudentStore } from '../../src/students/store';
@@ -14,18 +20,109 @@ type Summary = {
   names: Map<string, string>;
   activeStudents: number;
   incomeMinor: number | null;
-  agenda: DashboardClass[];
+  today: string;
+  classesToday: number;
+  upcoming: ReturnType<typeof upcomingClasses>;
   balances: Awaited<
     ReturnType<Awaited<ReturnType<typeof openStudentStore>>['dashboardBalances']>
   > | null;
 };
-const statusLabels = {
-  scheduled: 'Scheduled',
-  'awaiting-result': 'Needs result',
-  completed: 'Completed',
-  absent: 'Absent',
-  cancelled: 'Cancelled',
-};
+
+function ClassRow({
+  day,
+  time,
+  title,
+  detail,
+  label,
+  onPress,
+}: {
+  day: string;
+  time: string;
+  title: string;
+  detail: string;
+  label: string;
+  onPress: () => void;
+}) {
+  const { palette } = useAppearance();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      className="flex-row items-center gap-2.5 rounded-xl p-3 active:opacity-75"
+      style={{ backgroundColor: palette.surface }}
+    >
+      <View className="w-[76px] gap-1">
+        <Text
+          className="text-xs font-bold"
+          style={{ color: palette.text, fontVariant: ['tabular-nums'] }}
+        >
+          {time}
+        </Text>
+        <Text
+          className="text-xs"
+          style={{ color: day === 'Today' ? palette.accent : palette.secondary }}
+        >
+          {day}
+        </Text>
+      </View>
+      <View className="min-w-0 flex-1 gap-1">
+        <Text className="font-bold" style={{ color: palette.text }}>
+          {title}
+        </Text>
+        <Text className="text-xs" style={{ color: palette.secondary }}>
+          {detail}
+        </Text>
+      </View>
+      <Icon name="chevron" color={palette.secondary} size={14} />
+    </Pressable>
+  );
+}
+
+function Section({
+  title,
+  empty,
+  action,
+  children,
+}: {
+  title: string;
+  /** Shown in place of the rows when there are none. */
+  empty?: string;
+  action: { title: string; label: string; onPress: () => void };
+  children: ReactNode;
+}) {
+  const { palette } = useAppearance();
+  return (
+    <View className="gap-2">
+      <View className="flex-row items-center justify-between">
+        <Text
+          accessibilityRole="header"
+          className="text-lg font-bold"
+          style={{ color: palette.text }}
+        >
+          {title}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={action.label}
+          onPress={action.onPress}
+          className="min-h-11 justify-center"
+        >
+          <Text className="text-sm font-bold" style={{ color: palette.accent }}>
+            {action.title}
+          </Text>
+        </Pressable>
+      </View>
+      {empty ? (
+        <View className="rounded-xl p-4" style={{ backgroundColor: palette.surface }}>
+          <Text style={{ color: palette.secondary }}>{empty}</Text>
+        </View>
+      ) : (
+        children
+      )}
+    </View>
+  );
+}
 
 function Metric({
   label,
@@ -89,13 +186,21 @@ function Shortcut({
         {label}
       </Text>
       {detail !== undefined && (
-        <Text className="text-xs font-bold" style={{ color: palette.text }}>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          className="text-xs font-bold"
+          style={{ color: palette.text }}
+        >
           {detail}
         </Text>
       )}
     </Pressable>
   );
 }
+
+/** Whole taka, so the amount fits a small card. */
+const compactTaka = (minor: number) => taka(Math.round(minor / 100) * 100).replace(/\.00$/, '');
 
 export default function WorkspaceHome() {
   const { profile, tutorId } = useWorkspace();
@@ -138,7 +243,7 @@ export default function WorkspaceHome() {
           store.list(),
           store.listSchedules(),
           store.listReplacements(),
-          store.listAttendance(center - 86_400_000, center + 2 * 86_400_000),
+          store.listAttendance(center - 86_400_000, center + 8 * 86_400_000),
           store.dashboardBalances(today).then(
             (balances) => ({ balances, error: '' }),
             (error: unknown) => ({
@@ -164,7 +269,9 @@ export default function WorkspaceHome() {
           names: new Map(students.map((student) => [student.id, student.fullName])),
           activeStudents: activeIds.size,
           incomeMinor,
-          agenda,
+          today,
+          classesToday: countClasses(agenda.filter((row) => row.status !== 'cancelled')),
+          upcoming: upcomingClasses(rules, moves, results, today, timezone, now, activeIds),
           balances: billing.balances,
         });
         setBillingIssue(billing.error);
@@ -181,7 +288,20 @@ export default function WorkspaceHome() {
     }, [tutorId, timezone, retry]),
   );
 
-  const classes = summary?.agenda.filter((row) => row.status !== 'cancelled').length ?? 0;
+  const dayLabel = (date: string) =>
+    date === summary?.today
+      ? 'Today'
+      : summary && date === addCalendarDays(summary.today, 1)
+        ? 'Tomorrow'
+        : new Intl.DateTimeFormat('en', {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+            timeZone: 'UTC',
+          }).format(new Date(date + 'T12:00:00Z'));
+  const timeLabel = (instant: number) => timeFormatter?.format(instant) ?? '—';
+  const emptyLabel = (count: number | undefined, nothing: string) =>
+    count ? undefined : summary ? nothing : message ? 'Classes unavailable.' : 'Loading classes…';
   const initials = profile.displayName
     .trim()
     .split(/\s+/)
@@ -292,12 +412,13 @@ export default function WorkspaceHome() {
         <Shortcut
           label="Classes"
           icon="calendar"
-          detail={summary ? String(classes) : '—'}
+          detail={summary ? String(summary.classesToday) : '—'}
           onPress={() => router.navigate('/workspace/schedule')}
         />
         <Shortcut
           label="Due"
           icon="due"
+          detail={summary?.balances ? compactTaka(summary.balances.outstandingMinor) : '—'}
           onPress={() =>
             router.navigate({ pathname: '/workspace/payments', params: { filter: 'due' } })
           }
@@ -305,83 +426,78 @@ export default function WorkspaceHome() {
         <Shortcut
           label="Income"
           icon="chart"
+          detail={summary?.incomeMinor == null ? '—' : compactTaka(summary.incomeMinor)}
           onPress={() => router.navigate('/workspace/finance-report')}
         />
       </View>
-      <View className="gap-2">
-        <View className="flex-row items-center justify-between">
-          <Text
-            accessibilityRole="header"
-            className="text-lg font-bold"
-            style={{ color: palette.text }}
-          >
-            Today's classes
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="See all classes"
-            onPress={() => router.navigate('/workspace/schedule')}
-            className="min-h-11 justify-center"
-          >
-            <Text className="text-sm font-bold" style={{ color: palette.accent }}>
-              See all
-            </Text>
-          </Pressable>
-        </View>
-        {!summary || !summary.agenda.length ? (
-          <View className="rounded-xl p-4" style={{ backgroundColor: palette.surface }}>
-            <Text style={{ color: palette.secondary }}>
-              {!summary
-                ? message
-                  ? 'Agenda unavailable.'
-                  : 'Loading your class schedule…'
-                : 'No classes are scheduled for today.'}
-            </Text>
-          </View>
-        ) : (
-          summary.agenda.map((row) => (
-            <Pressable
-              key={row.key}
-              accessibilityRole="button"
-              accessibilityLabel={
-                'Open ' + (summary.names.get(row.studentId) ?? 'Student') + ', ' + row.title
-              }
-              onPress={() =>
-                router.navigate({ pathname: '/workspace/schedule', params: { session: row.key } })
-              }
-              className="flex-row items-center gap-2.5 rounded-xl p-3 active:opacity-75"
-              style={{ backgroundColor: palette.surface }}
-            >
-              <Text
-                className="w-[76px] text-xs font-bold"
-                style={{ color: palette.text, fontVariant: ['tabular-nums'] }}
-              >
-                {timeFormatter?.format(row.startsAt) ?? '—'}
-              </Text>
-              <View className="min-w-0 flex-1 gap-1">
-                <Text className="font-bold" style={{ color: palette.text }}>
-                  {summary.names.get(row.studentId) ?? 'Student'}
-                </Text>
-                <Text className="text-xs" style={{ color: palette.secondary }}>
-                  {row.title} · {statusLabels[row.status]}
-                  {row.replacement
-                    ? ' · ' + (row.replacement === 'makeup' ? 'Makeup' : 'Rescheduled')
-                    : ''}
-                </Text>
-              </View>
-              {row.status === 'completed' && (
-                <View
-                  className="h-6 w-6 items-center justify-center rounded-full"
-                  style={{ backgroundColor: palette.accent + '25' }}
-                >
-                  <Icon name="check" color={palette.accent} size={14} />
-                </View>
-              )}
-              <Icon name="chevron" color={palette.secondary} size={14} />
-            </Pressable>
-          ))
+      <Section
+        title="Single students"
+        empty={emptyLabel(
+          summary?.upcoming.singles.length,
+          'No upcoming classes for single students in the next 7 days.',
         )}
-      </View>
+        action={{
+          title: 'See all',
+          label: 'See all classes',
+          onPress: () => router.navigate('/workspace/schedule'),
+        }}
+      >
+        {summary?.upcoming.singles.map((row) => {
+          const name = summary.names.get(row.studentId) ?? 'Student';
+          return (
+            <ClassRow
+              key={row.key}
+              day={dayLabel(row.localDate)}
+              time={timeLabel(row.startsAt)}
+              title={name}
+              detail={
+                row.title +
+                (row.status === 'awaiting-result' ? ' · Needs result' : '') +
+                (row.replacement
+                  ? ' · ' + (row.replacement === 'makeup' ? 'Makeup' : 'Rescheduled')
+                  : '')
+              }
+              label={'Open ' + name + ', ' + row.title}
+              onPress={() =>
+                router.navigate({
+                  pathname: '/workspace/schedule',
+                  params: { session: row.key, day: row.localDate },
+                })
+              }
+            />
+          );
+        })}
+      </Section>
+      <Section
+        title="Batches"
+        empty={emptyLabel(
+          summary?.upcoming.batches.length,
+          'No upcoming batch classes in the next 7 days.',
+        )}
+        action={{
+          title: 'Manage',
+          label: 'Manage batches',
+          onPress: () => router.navigate('/workspace/batches'),
+        }}
+      >
+        {summary?.upcoming.batches.map((row) => (
+          <ClassRow
+            key={row.key}
+            day={dayLabel(row.localDate)}
+            time={timeLabel(row.startsAt)}
+            title={row.title}
+            detail={
+              row.studentCount +
+              (row.studentCount === 1 ? ' student' : ' students') +
+              (row.status === 'awaiting-result' ? ' · Needs result' : '')
+            }
+            label={'Open batch class ' + row.title}
+            onPress={() =>
+              router.navigate({ pathname: '/workspace/schedule', params: { day: row.localDate } })
+            }
+          />
+        ))}
+      </Section>
     </WorkspacePage>
   );
 }

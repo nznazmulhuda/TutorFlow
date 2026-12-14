@@ -29,7 +29,7 @@ import {
   type IssuedInvoice,
 } from '@tutorflow/validation';
 
-type Session = { id: string; on: string };
+type Session = { id: string; on: string; enrollmentId?: string };
 const table = (name: string) =>
   tableSchema({
     name,
@@ -328,9 +328,13 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
       const plan = billingPlan.parse(input);
       return audited.write(async () => {
         if (issue) throw new Error(issue);
-        const previous = await studentPlans(studentId);
-        const issued = await studentInvoices(studentId);
-        if (previous.some((row) => row.versionId === plan.versionId))
+        const all = await studentPlans(studentId);
+        const previous = all.filter((row) => row.enrollmentId === plan.enrollmentId);
+        const versions = new Set(previous.map((row) => row.versionId));
+        const issued = (await studentInvoices(studentId)).filter((row) =>
+          versions.has(row.versionId),
+        );
+        if (all.some((row) => row.versionId === plan.versionId))
           throw new Error('This billing plan version already exists.');
         if (previous[0] && previous[0].startsOn >= plan.startsOn)
           throw new Error('Choose an effective date after the latest plan.');
@@ -340,7 +344,12 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
         return plan;
       });
     },
-    async catchUp(studentId: string, sessions: readonly Session[], through: string) {
+    async catchUp(
+      studentId: string,
+      sessions: readonly Session[],
+      through: string,
+      ends: Readonly<Record<string, string>> = {},
+    ) {
       return audited.write(async () => {
         if (issue) throw new Error(issue);
         const existing = await studentInvoices(studentId);
@@ -352,6 +361,7 @@ export function createBillingStore(name: string, reportIssue: (message: string) 
           sessions,
           through,
           await listPauses(studentId),
+          ends,
         );
         // Watermelon serializes this writer and the workspace lease excludes other tabs.
         // A deterministic primary ID additionally prevents accidental duplicate period insertion.

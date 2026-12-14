@@ -2,7 +2,7 @@ import { teachingTerms, type TeachingTerms } from '@tutorflow/validation';
 import { Pressable, Text, View } from 'react-native';
 import { amountMinor, Choice, Field } from '../billing/controls';
 import { planNames } from '../billing/forms';
-import { Segmented } from '../ui/kit';
+import { Group, Segmented, ToggleRow } from '../ui/kit';
 import { TimeField } from '../ui/time-field';
 import { useAppearance } from '../workspace/appearance';
 
@@ -16,6 +16,8 @@ export type TermsDraft = {
   days: number[];
   startTime: string;
   duration: string;
+  target: string;
+  countAbsent: boolean;
 };
 
 export const emptyTerms: TermsDraft = {
@@ -26,10 +28,14 @@ export const emptyTerms: TermsDraft = {
   days: [],
   startTime: '',
   duration: '60',
+  target: '',
+  countAbsent: true,
 };
 
 export function termsFromDraft(draft: TermsDraft): TeachingTerms {
   const parsed = teachingTerms.safeParse({
+    ...(draft.target.trim() ? { classesPerMonth: Number(draft.target) } : {}),
+    countAbsent: draft.countAbsent,
     payment: {
       kind: draft.kind,
       amountMinor: amountMinor(draft.amount),
@@ -50,14 +56,36 @@ export function termsFromDraft(draft: TermsDraft): TeachingTerms {
   throw new Error(
     field === 'weekdays'
       ? 'Choose at least one class day.'
-      : field === 'startTime'
-        ? 'Enter the class start time.'
-        : field === 'durationMinutes'
-          ? 'Class duration must be 5 to 360 minutes.'
-          : field === 'classesPerCycle'
-            ? 'Classes per payment must be 1 to 366.'
-            : 'Check the payment and class time.',
+      : field === 'classesPerMonth'
+        ? 'Classes per month must be 1 to 62.'
+        : field === 'startTime'
+          ? 'Enter the class start time.'
+          : field === 'durationMinutes'
+            ? 'Class duration must be 5 to 360 minutes.'
+            : field === 'classesPerCycle'
+              ? 'Classes per payment must be 1 to 366.'
+              : 'Check the payment and class time.',
   );
+}
+
+export function draftFromTerms(terms: TeachingTerms): TermsDraft {
+  const { payment, timing } = terms;
+  return {
+    ...emptyTerms,
+    kind: payment.kind,
+    amount: String(payment.amountMinor / 100),
+    classes: payment.kind === 'class-based' ? String(payment.classesPerCycle) : emptyTerms.classes,
+    timing: timing.type,
+    ...(timing.type === 'fixed'
+      ? {
+          days: timing.weekdays,
+          startTime: timing.startTime,
+          duration: String(timing.durationMinutes),
+        }
+      : {}),
+    target: terms.classesPerMonth ? String(terms.classesPerMonth) : '',
+    countAbsent: terms.countAbsent,
+  };
 }
 
 export function TermsFields({
@@ -106,6 +134,23 @@ export function TermsFields({
           disabled={disabled}
         />
       )}
+      <Field
+        label="Classes promised per month (optional)"
+        value={value.target}
+        change={(target) => set({ target })}
+        numeric
+        disabled={disabled}
+      />
+      <Group>
+        <ToggleRow
+          title="Count missed classes"
+          detail="When the student is absent. You can change it for any class."
+          label="Count missed classes"
+          value={value.countAbsent}
+          onChange={(countAbsent) => set({ countAbsent })}
+          disabled={disabled}
+        />
+      </Group>
       {heading('Class time')}
       <Segmented
         value={value.timing}
