@@ -1,6 +1,11 @@
 import { atomicPushRows, exceedsAtomicPushRows } from './atomic-sync-limits.ts';
 import { z } from 'zod';
-import { replacementInput, weeklyScheduleInput, type WeeklySchedule } from './scheduling.ts';
+import {
+  replacementInput,
+  sharesBatch,
+  weeklyScheduleInput,
+  type WeeklySchedule,
+} from './scheduling.ts';
 import { classSnapshot } from './attendance.ts';
 import { enrollmentDate } from './common.ts';
 import { syncCursor, syncRecordId } from './sync.ts';
@@ -176,6 +181,7 @@ const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock
 
 /** Compare unbounded same-zone recurrences without choosing a finite look-ahead window. */
 export function weeklyDhakaRulesOverlap(a: WeeklySchedule, b: WeeklySchedule) {
+  if (sharesBatch(a, b)) return false;
   const fromA = calendarDay(a.startsOn);
   const fromB = calendarDay(b.startsOn);
   const throughA = a.endsOn ? calendarDay(a.endsOn) : Infinity;

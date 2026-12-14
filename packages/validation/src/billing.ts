@@ -9,6 +9,8 @@ const plan = {
   startsOn: enrollmentDate,
   amountMinor: minorUnits.refine((value) => value > 0),
   dueAfterDays: z.number().int().min(0).max(366).default(0),
+  /** Last day of the tuition. No later cycle or class is billed. */
+  endsOn: enrollmentDate.optional(),
 };
 export const billingPlan = z.discriminatedUnion('kind', [
   z.strictObject({ ...plan, kind: z.literal('calendar-month') }),
@@ -206,7 +208,10 @@ export function invoicesThrough(
   for (const [index, plan] of versions.entries()) {
     if (plan.startsOn > through) break;
     const next = versions[index + 1];
-    const limit = next && next.startsOn <= through ? addCalendarDays(next.startsOn, -1) : through;
+    const replaced =
+      next && next.startsOn <= through ? addCalendarDays(next.startsOn, -1) : through;
+    const limit =
+      plan.kind === 'class-based' && plan.endsOn && plan.endsOn < replaced ? plan.endsOn : replaced;
     if (plan.kind === 'class-based') {
       const periods = classBillingPeriods(
         plan,
@@ -230,7 +235,7 @@ export function invoicesThrough(
     // Any agreed prorating belongs in a separate, explicit billing adjustment.
     for (let cycle = 0; cycle <= 1200; cycle++) {
       const period = monthlyBillingPeriod(plan, cycle);
-      if (period.closesOn > limit) break;
+      if (period.closesOn > limit || (plan.endsOn && period.opensOn > plan.endsOn)) break;
       if (keys.has(period.key) || fullyPaused(period.opensOn, period.closesOn, paused)) continue;
       candidates.push(
         issuedInvoice.parse({ ...period, studentId, versionId: plan.versionId, sessionIds: [] }),

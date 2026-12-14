@@ -70,6 +70,7 @@ function WorkspaceTabs() {
           name="payments"
           options={{ title: 'Payments', tabBarIcon: tabIcon('wallet') }}
         />
+        <Tabs.Screen name="batches" options={{ href: null }} />
         <Tabs.Screen name="homework" options={{ href: null }} />
         <Tabs.Screen name="syllabus" options={{ href: null }} />
         <Tabs.Screen name="exams" options={{ href: null }} />

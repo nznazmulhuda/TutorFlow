@@ -17,6 +17,7 @@ const groups: ReadonlyArray<readonly [string, ReadonlyArray<Tool>]> = [
   [
     'Teaching',
     [
+      ['/workspace/batches', 'Batches', 'students'],
       ['/workspace/homework', 'Homework', 'check'],
       ['/workspace/exams', 'Exams', 'calendar'],
       ['/workspace/syllabus', 'Syllabus', 'cap'],

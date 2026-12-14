@@ -49,11 +49,13 @@ export {
   occurrencesConflict,
   replacementInput,
   replacementOccurrence,
+  sharesBatch,
   weeklyOccurrences,
   weeklyScheduleInput,
 } from './scheduling.ts';
 export type { ClassOccurrence, ReplacementInput, WeeklySchedule } from './scheduling.ts';
 export * from './attendance.ts';
+export * from './batches.ts';
 export * from './billing.ts';
 export * from './payment-ledger.ts';
 export * from './billing-export.ts';

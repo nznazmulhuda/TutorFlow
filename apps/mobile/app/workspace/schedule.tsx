@@ -1,18 +1,17 @@
 import { confirmLocalSave } from '../../src/device/save-feedback';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import {
   addCalendarDays,
   createWallClock,
-  occurrencesConflict,
   weeklyOccurrences,
   weeklyScheduleInput,
   type ClassOccurrence,
   type ClassSnapshot,
 } from '@tutorflow/validation';
 import { MainButton } from '../../src/auth/auth-controls';
-import { Avatar, Group, NavRow } from '../../src/ui/kit';
+import { Avatar, Group, NavRow, Segmented } from '../../src/ui/kit';
 import { AttendancePanel, outcomeLabels } from '../../src/scheduling/attendance-panel';
 import { MovePanel } from '../../src/scheduling/move-panel';
 import type { LocalReplacement, LocalSchedule } from '../../src/scheduling/store';
@@ -60,6 +59,7 @@ export default function ScheduleScreen() {
   const today = createWallClock(timezone).dateAt(Date.now());
   const [selected, setSelected] = useState(today);
   const [adding, setAdding] = useState(false);
+  const [once, setOnce] = useState(false);
   useEffect(() => {
     if (!requestedSession) return;
     setAdding(false);
@@ -70,9 +70,14 @@ export default function ScheduleScreen() {
     router.setParams({ session: '' });
   }, [requestedSession, router, today]);
   useEffect(() => {
-    if (compose !== '1') return;
+    if (compose !== '1' && compose !== 'once') return;
+    setOnce(compose === 'once');
     setAdding(true);
-    setDraft((prev) => ({ ...prev, startsOn: selected }));
+    setDraft((prev) => ({
+      ...prev,
+      startsOn: selected,
+      title: compose === 'once' && !prev.title ? 'Tuition' : prev.title,
+    }));
     setSessionKey('');
     setAttendanceKey('');
     setMoveKey('');
@@ -197,7 +202,13 @@ export default function ScheduleScreen() {
           })),
       ];
     })
-    .sort((a, b) => a.startsAt - b.startsAt);
+    .sort(
+      (a, b) =>
+        a.startsAt - b.startsAt || (a.rule.batchId ?? '').localeCompare(b.rule.batchId ?? ''),
+    );
+  const batchSize = (row: AgendaRow) =>
+    next.filter((item) => item.rule.batchId === row.rule.batchId && item.startsAt === row.startsAt)
+      .length;
 
   const session = next.find(
     (row) =>
@@ -221,8 +232,9 @@ export default function ScheduleScreen() {
     const parsed = weeklyScheduleInput.safeParse({
       ...draft,
       studentId,
-      weekdays: days,
-      endsOn: draft.endsOn.trim() || null,
+      // A one-time class is a routine that starts and ends on its own date.
+      weekdays: once ? [new Date(draft.startsOn + 'T00:00:00Z').getUTCDay()] : days,
+      endsOn: once ? draft.startsOn : draft.endsOn.trim() || null,
       durationMinutes: Number(draft.durationMinutes),
       travelBufferMinutes: Number(draft.travelBufferMinutes),
     });
@@ -254,25 +266,6 @@ export default function ScheduleScreen() {
       setProblem('There is no class on the selected weekdays within the date range.');
       return;
     }
-    const conflict = schedules.find((rule) =>
-      weeklyOccurrences(
-        rule,
-        addCalendarDays(from, -2),
-        addCalendarDays(until, 2),
-        rule.timezone,
-      ).occurrences.some((existing) => {
-        const id = rule.id + ':' + existing.localDate;
-        return (
-          !moved.has(id) &&
-          byOccurrence.get(id)?.outcome.status !== 'cancelled' &&
-          proposed.occurrences.some((occurrence) => occurrencesConflict(existing, occurrence))
-        );
-      }),
-    );
-    if (conflict) {
-      setProblem(`Overlaps with ${conflict.title}, including travel time.`);
-      return;
-    }
     setSaving(true);
     try {
       const store = await openStudentStore(tutorId);
@@ -284,7 +277,7 @@ export default function ScheduleScreen() {
       setDraft(initialDraft(candidate.startsOn));
       setStudentId('');
       setDays([]);
-      setMessage('Weekly schedule saved on this device.');
+      setMessage(once ? 'Class saved on this device.' : 'Weekly schedule saved on this device.');
     } catch (error) {
       setProblem(error instanceof Error ? error.message : 'Could not save the schedule.');
     } finally {
@@ -332,7 +325,7 @@ export default function ScheduleScreen() {
               </Text>
             )}
             <MainButton
-              label={saving ? 'Saving…' : 'Save weekly class'}
+              label={saving ? 'Saving…' : once ? 'Save class' : 'Save weekly class'}
               disabled={saving || !!storageIssue}
               onPress={() => void save()}
             />
@@ -408,8 +401,8 @@ export default function ScheduleScreen() {
               {!next.length && (
                 <Text style={{ color: palette.secondary }}>No classes scheduled for this day.</Text>
               )}
-              {(session ? [session] : next).map(
-                ({
+              {(session ? [session] : next).map((row, index, shownRows) => {
+                const {
                   startsAt,
                   localDate,
                   originalDate,
@@ -417,15 +410,28 @@ export default function ScheduleScreen() {
                   rule,
                   move,
                   replacedOriginal,
-                }) => {
-                  const key = rule.id + ':' + originalDate;
-                  const outcome = byOccurrence.get(key)?.outcome;
-                  const rowKey = key + (replacedOriginal ? ':original' : ':active');
-                  const name = names.get(rule.studentId) ?? 'Student';
-                  if (!session)
-                    return (
+                } = row;
+                const before = shownRows[index - 1];
+                const newBatch =
+                  !!rule.batchId &&
+                  (before?.rule.batchId !== rule.batchId || before?.startsAt !== startsAt);
+                const key = rule.id + ':' + originalDate;
+                const outcome = byOccurrence.get(key)?.outcome;
+                const rowKey = key + (replacedOriginal ? ':original' : ':active');
+                const name = names.get(rule.studentId) ?? 'Student';
+                if (!session)
+                  return (
+                    <Fragment key={rowKey}>
+                      {newBatch && (
+                        <Text
+                          accessibilityRole="header"
+                          className="pt-2 text-sm font-bold"
+                          style={{ color: palette.accent }}
+                        >
+                          {rule.title} · batch of {batchSize(row)}
+                        </Text>
+                      )}
                       <Pressable
-                        key={rowKey}
                         accessibilityRole="button"
                         accessibilityLabel={'Open class session: ' + rule.title}
                         onPress={() => {
@@ -462,134 +468,134 @@ export default function ScheduleScreen() {
                           <Icon name="chevron" color={palette.secondary} size={14} />
                         )}
                       </Pressable>
-                    );
-                  return (
-                    <View key={rowKey} className="gap-2.5">
-                      <View
-                        className="flex-row items-center gap-3 rounded-2xl p-4"
-                        style={{ backgroundColor: palette.surface }}
-                      >
-                        <Avatar name={name} size={44} />
-                        <View className="min-w-0 flex-1 gap-0.5">
-                          <Text className="font-bold" style={{ color: palette.text }}>
-                            {name}
-                          </Text>
-                          <Text className="text-xs" style={{ color: palette.secondary }}>
-                            {rule.title} · {rule.durationMinutes} min
-                          </Text>
-                        </View>
+                    </Fragment>
+                  );
+                return (
+                  <View key={rowKey} className="gap-2.5">
+                    <View
+                      className="flex-row items-center gap-3 rounded-2xl p-4"
+                      style={{ backgroundColor: palette.surface }}
+                    >
+                      <Avatar name={name} size={44} />
+                      <View className="min-w-0 flex-1 gap-0.5">
+                        <Text className="font-bold" style={{ color: palette.text }}>
+                          {name}
+                        </Text>
+                        <Text className="text-xs" style={{ color: palette.secondary }}>
+                          {rule.title} · {rule.durationMinutes} min
+                        </Text>
                       </View>
+                    </View>
+                    <Group>
+                      <NavRow
+                        icon="calendar"
+                        title={readableDate(localDate)}
+                        detail={formatClock(startTime)}
+                      />
+                    </Group>
+                    {move && !replacedOriginal && (
+                      <Text style={{ color: palette.secondary }}>
+                        {move.kind === 'makeup' ? 'Makeup' : 'Rescheduled'} · originally{' '}
+                        {readableDate(originalDate)}
+                      </Text>
+                    )}
+                    {replacedOriginal && move ? (
+                      <Text style={{ color: palette.secondary }}>
+                        Moved to {readableDate(move.replacement.localDate)} at{' '}
+                        {formatClock(move.startTime)}
+                      </Text>
+                    ) : outcome ? (
+                      <Text className="font-bold" style={{ color: palette.accent }}>
+                        {outcomeLabels[outcome.status]}
+                      </Text>
+                    ) : attendanceKey === key ? (
+                      <AttendancePanel
+                        key={key}
+                        startsAt={startsAt}
+                        plannedMinutes={rule.durationMinutes}
+                        onClose={() => setAttendanceKey('')}
+                        onSave={async (values) => {
+                          const store = await openStudentStore(tutorId);
+                          const saved = await store.recordAttendance(
+                            rule.id,
+                            originalDate,
+                            values,
+                            startsAt,
+                          );
+                          confirmLocalSave();
+                          setHistory((previous) =>
+                            [saved, ...previous].sort((a, b) => b.startsAt - a.startsAt),
+                          );
+                        }}
+                      />
+                    ) : moveKey === key ? (
+                      <MovePanel
+                        key={key}
+                        defaultDate={localDate < today ? today : localDate}
+                        timezone={rule.timezone}
+                        onClose={() => setMoveKey('')}
+                        onSave={async (values) => {
+                          const store = await openStudentStore(tutorId);
+                          const saved = await store.moveSchedule(rule.id, originalDate, values);
+                          confirmLocalSave();
+                          setReplacements((previous) => [...previous, saved]);
+                        }}
+                      />
+                    ) : null}
+                    {!attendanceKey && !moveKey && (
                       <Group>
-                        <NavRow
-                          icon="calendar"
-                          title={readableDate(localDate)}
-                          detail={formatClock(startTime)}
-                        />
-                      </Group>
-                      {move && !replacedOriginal && (
-                        <Text style={{ color: palette.secondary }}>
-                          {move.kind === 'makeup' ? 'Makeup' : 'Rescheduled'} · originally{' '}
-                          {readableDate(originalDate)}
-                        </Text>
-                      )}
-                      {replacedOriginal && move ? (
-                        <Text style={{ color: palette.secondary }}>
-                          Moved to {readableDate(move.replacement.localDate)} at{' '}
-                          {formatClock(move.startTime)}
-                        </Text>
-                      ) : outcome ? (
-                        <Text className="font-bold" style={{ color: palette.accent }}>
-                          {outcomeLabels[outcome.status]}
-                        </Text>
-                      ) : attendanceKey === key ? (
-                        <AttendancePanel
-                          key={key}
-                          startsAt={startsAt}
-                          plannedMinutes={rule.durationMinutes}
-                          onClose={() => setAttendanceKey('')}
-                          onSave={async (values) => {
-                            const store = await openStudentStore(tutorId);
-                            const saved = await store.recordAttendance(
-                              rule.id,
-                              originalDate,
-                              values,
-                              startsAt,
-                            );
-                            confirmLocalSave();
-                            setHistory((previous) =>
-                              [saved, ...previous].sort((a, b) => b.startsAt - a.startsAt),
-                            );
-                          }}
-                        />
-                      ) : moveKey === key ? (
-                        <MovePanel
-                          key={key}
-                          defaultDate={localDate < today ? today : localDate}
-                          timezone={rule.timezone}
-                          onClose={() => setMoveKey('')}
-                          onSave={async (values) => {
-                            const store = await openStudentStore(tutorId);
-                            const saved = await store.moveSchedule(rule.id, originalDate, values);
-                            confirmLocalSave();
-                            setReplacements((previous) => [...previous, saved]);
-                          }}
-                        />
-                      ) : null}
-                      {!attendanceKey && !moveKey && (
-                        <Group>
-                          {!outcome && !replacedOriginal && (
-                            <NavRow
-                              icon="check"
-                              title="Attendance"
-                              detail={
-                                startsAt <= Date.now()
-                                  ? 'Mark present, absent or cancelled'
-                                  : 'Cancel before the class starts'
-                              }
-                              label={'Record class result for ' + rule.title + ' on ' + localDate}
-                              onPress={
-                                storageIssue
-                                  ? undefined
-                                  : () => {
-                                      setMoveKey('');
-                                      setAttendanceKey(key);
-                                    }
-                              }
-                            />
-                          )}
+                        {!outcome && !replacedOriginal && (
                           <NavRow
-                            icon="cap"
-                            title="Homework"
-                            detail="Assign or view homework"
-                            onPress={() =>
-                              router.navigate({
-                                pathname: '/workspace/homework',
-                                params: { student: rule.studentId },
-                              })
+                            icon="check"
+                            title="Attendance"
+                            detail={
+                              startsAt <= Date.now()
+                                ? 'Mark present, absent or cancelled'
+                                : 'Cancel before the class starts'
+                            }
+                            label={'Record class result for ' + rule.title + ' on ' + localDate}
+                            onPress={
+                              storageIssue
+                                ? undefined
+                                : () => {
+                                    setMoveKey('');
+                                    setAttendanceKey(key);
+                                  }
                             }
                           />
-                          {!outcome && !replacedOriginal && !move && (
-                            <NavRow
-                              icon="calendar"
-                              title={startsAt <= Date.now() ? 'Schedule makeup' : 'Reschedule'}
-                              detail="Change date or time"
-                              label={'Move ' + rule.title + ' on ' + localDate}
-                              onPress={
-                                storageIssue
-                                  ? undefined
-                                  : () => {
-                                      setAttendanceKey('');
-                                      setMoveKey(key);
-                                    }
-                              }
-                            />
-                          )}
-                        </Group>
-                      )}
-                    </View>
-                  );
-                },
-              )}
+                        )}
+                        <NavRow
+                          icon="cap"
+                          title="Homework"
+                          detail="Assign or view homework"
+                          onPress={() =>
+                            router.navigate({
+                              pathname: '/workspace/homework',
+                              params: { student: rule.studentId },
+                            })
+                          }
+                        />
+                        {!outcome && !replacedOriginal && !move && (
+                          <NavRow
+                            icon="calendar"
+                            title={startsAt <= Date.now() ? 'Schedule makeup' : 'Reschedule'}
+                            detail="Change date or time"
+                            label={'Move ' + rule.title + ' on ' + localDate}
+                            onPress={
+                              storageIssue
+                                ? undefined
+                                : () => {
+                                    setAttendanceKey('');
+                                    setMoveKey(key);
+                                  }
+                            }
+                          />
+                        )}
+                      </Group>
+                    )}
+                  </View>
+                );
+              })}
             </View>
           )}
 
@@ -632,7 +638,15 @@ export default function ScheduleScreen() {
                           </Pressable>
                         ))}
                       </View>
-                      <View className="flex-row gap-1">
+                      <Segmented
+                        value={once ? 'once' : 'weekly'}
+                        onChange={(value) => setOnce(value === 'once')}
+                        options={[
+                          { value: 'weekly', label: 'Every week' },
+                          { value: 'once', label: 'One time' },
+                        ]}
+                      />
+                      <View className="flex-row gap-1" style={{ display: once ? 'none' : 'flex' }}>
                         {weekdays.map((day, index) => (
                           <Pressable
                             key={day}
@@ -663,13 +677,14 @@ export default function ScheduleScreen() {
                       {fields
                         .filter(
                           ([key]) =>
-                            moreOptions || (key !== 'endsOn' && key !== 'travelBufferMinutes'),
+                            (moreOptions || (key !== 'endsOn' && key !== 'travelBufferMinutes')) &&
+                            !(once && key === 'endsOn'),
                         )
                         .map(([key, label, placeholder]) =>
                           key === 'startsOn' || key === 'endsOn' ? (
                             <DateField
                               key={key}
-                              label={label}
+                              label={once && key === 'startsOn' ? 'Date' : label}
                               value={draft[key]}
                               optional={key === 'endsOn'}
                               change={(value) =>

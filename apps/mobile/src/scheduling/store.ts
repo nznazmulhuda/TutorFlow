@@ -13,6 +13,7 @@ import {
   occurrencesConflict,
   replacementInput,
   replacementOccurrence,
+  sharesBatch,
   weeklyOccurrences,
   weeklyScheduleInput,
   type AttendanceInput,
@@ -156,6 +157,61 @@ export function createScheduleStore(name: string, reportIssue: (message: string)
     return (await replacements.query().fetch()).map((row) => row.read());
   }
 
+  async function assertFree(values: WeeklySchedule, timezone: string) {
+    if (issue) throw new Error(issue);
+    const input = weeklyScheduleInput.parse(values);
+    const from = input.startsOn;
+    // Include neighboring calendar days to detect an overlap across midnight.
+    const until = addCalendarDays(from, 55);
+    const proposed = weeklyOccurrences(input, from, until, timezone);
+    if (proposed.ambiguousDates.length)
+      throw new Error('This start time is ambiguous during a clock change. Choose another time.');
+    if (!proposed.occurrences.length)
+      throw new Error('There is no class on the selected weekdays within the date range.');
+    const clock = createWallClock(timezone);
+    const moves = await readReplacements();
+    const moved = new Set(moves.map((item) => keyOf(item.scheduleId, item.original.localDate)));
+    const results = (await attendance.query().fetch()).map((row) => row.read());
+    const cancelled = new Set(
+      results
+        .filter((item) => item.outcome.status === 'cancelled')
+        .map((item) => keyOf(item.scheduleId, item.originalLocalDate ?? item.localDate)),
+    );
+    const rules = (await records.query().fetch()).map((row) => row.toSchedule());
+    for (const rule of rules) {
+      if (sharesBatch(rule, input)) continue;
+      const overlaps = weeklyOccurrences(
+        rule,
+        addCalendarDays(from, -2),
+        addCalendarDays(until, 2),
+        rule.timezone,
+      ).occurrences.some((existing) => {
+        const key = keyOf(rule.id, existing.localDate);
+        return (
+          !moved.has(key) &&
+          !cancelled.has(key) &&
+          proposed.occurrences.some((slot) => occurrencesConflict(existing, slot))
+        );
+      });
+      if (overlaps) throw new Error('This time overlaps ' + rule.title + ' or its travel buffer.');
+    }
+    for (const item of moves) {
+      if (item.replacement.busyUntil <= Date.now()) continue;
+      if (cancelled.has(keyOf(item.scheduleId, item.original.localDate))) continue;
+      const owner = rules.find((rule) => rule.id === item.scheduleId);
+      if (owner && sharesBatch(owner, input)) continue;
+      const date = clock.dateAt(item.replacement.startsAt);
+      const nearby = weeklyOccurrences(
+        input,
+        addCalendarDays(date, -1),
+        addCalendarDays(date, 1),
+        timezone,
+      );
+      if (nearby.occurrences.some((part) => occurrencesConflict(part, item.replacement)))
+        throw new Error('This class overlaps a replacement class or its travel buffer.');
+    }
+  }
+
   const audited = auditedStoreSync(db);
   return {
     hasPendingChanges() {
@@ -213,15 +269,23 @@ export function createScheduleStore(name: string, reportIssue: (message: string)
             .filter((item) => item.outcome.status === 'cancelled')
             .map((item) => keyOf(item.scheduleId, item.originalLocalDate ?? item.localDate)),
         );
+        const together = new Set(
+          rules
+            .map((item) => item.toSchedule())
+            .filter((item) => sharesBatch(item, rule))
+            .map((item) => item.id),
+        );
         if (
           existingMoves.some(
             (item) =>
+              !together.has(item.scheduleId) &&
               !cancelled.has(keyOf(item.scheduleId, item.original.localDate)) &&
               occurrencesConflict(item.replacement, slot),
           )
         )
           throw new Error('This time overlaps another replacement class or its travel buffer.');
         for (const existing of rules.map((item) => item.toSchedule())) {
+          if (sharesBatch(existing, rule)) continue;
           const day = createWallClock(existing.timezone).dateAt(slot.startsAt);
           const found = weeklyOccurrences(
             existing,
@@ -316,30 +380,12 @@ export function createScheduleStore(name: string, reportIssue: (message: string)
         .fetch();
       return rows.map((record) => record.toSchedule());
     },
+    /** Throws when the proposed rule would overlap a class or a replacement class. */
+    assertFree,
     async create(values: WeeklySchedule, timezone: string) {
       const input = weeklyScheduleInput.parse(values);
-      createWallClock(timezone);
       const record = await audited.write(async () => {
-        if (issue) throw new Error(issue);
-        const clock = createWallClock(timezone);
-        for (const item of await readReplacements()) {
-          if (item.replacement.busyUntil <= Date.now()) continue;
-          const key = keyOf(item.scheduleId, item.original.localDate);
-          const result = (
-            await attendance.query(Q.where('occurrence_key', key)).fetch()
-          )[0]?.read();
-          if (result?.outcome.status === 'cancelled') continue;
-          const date = clock.dateAt(item.replacement.startsAt);
-          const nearby = weeklyOccurrences(
-            input,
-            addCalendarDays(date, -1),
-            addCalendarDays(date, 1),
-            timezone,
-          );
-          if (nearby.occurrences.some((part) => occurrencesConflict(part, item.replacement))) {
-            throw new Error('This weekly class overlaps a replacement class or its travel buffer.');
-          }
-        }
+        await assertFree(input, timezone);
         return records.create((draft) => draft.writeRule(input, timezone));
       });
       return record.toSchedule();

@@ -16,6 +16,10 @@ export const weeklyScheduleInput = z
     travelBufferMinutes: z.number().int().min(0).max(180).default(0),
     startsOn: enrollmentDate,
     endsOn: enrollmentDate.nullable().default(null),
+    batchId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
+      .optional(),
   })
   .superRefine((schedule, context) => {
     if (new Set(schedule.weekdays).size !== schedule.weekdays.length) {
@@ -129,6 +133,11 @@ export function weeklyOccurrences(
     });
   }
   return { occurrences, ambiguousDates };
+}
+
+/** Students of one batch sit in the same class, so their rules never block each other. */
+export function sharesBatch(a: { batchId?: string }, b: { batchId?: string }) {
+  return !!a.batchId && a.batchId === b.batchId;
 }
 
 export function occurrencesConflict(a: ClassOccurrence, b: ClassOccurrence) {

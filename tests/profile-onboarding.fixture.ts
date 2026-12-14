@@ -171,6 +171,8 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   await page.getByRole('textbox', { name: 'Full name' }).fill('Synthetic Student');
   await page.getByRole('textbox', { name: 'Phone' }).fill('01700 123456');
   await page.getByRole('textbox', { name: 'Monthly fee (BDT)' }).fill('2500.25');
+  // No weekly routine, so nothing else in this run depends on the weekday.
+  await page.getByRole('button', { name: 'Flexible' }).click();
   await page.getByRole('button', { name: 'Save student' }).click();
   // A new student returns to the list; details open from their row.
   await page.getByRole('button', { name: 'Open Synthetic Student' }).click();

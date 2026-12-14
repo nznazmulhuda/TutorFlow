@@ -220,3 +220,11 @@
 - Checks: typecheck, lint, unit and sync tests, the 3 web persistence tests and both signed-in web fixture variants passed. Web results are not native validation.
 - Local Android development build: JDK 17, SDK 36 and NDK 27.1 on D:, Node 24.22.1, Metro bound to localhost.
 - Times are entered as 12-hour with AM/PM and stored as 24-hour; the plain "Checking app lock" page is replaced by the splash. Checked on the emulator development build: session survives restart, add student, add weekly class, class session. Cloud sync is enabled only in the local development server; the hosted API answers it with 503, so sync is not working yet (server flags and database migration state unverified).
+
+## 14 December: Batches and tuition setup
+
+- A new student is now Single or Batch. Single takes first and last date, subject, one of the three payment types with its fee, and a fixed weekly time or flexible time. Batch takes only the batch and joining date.
+- More → Batches creates a batch and adds new or existing students. Each student gets their own billing plan and class routine from the batch. Students of one batch share a time slot; other overlaps are still refused, now inside the schedule store.
+- Flexible students have no routine; classes are added as one-time classes. A tuition last date stops later billing cycles.
+- Limits: batch definitions and membership stay on the device (classes and plans use the existing sync). One batch per student. No editing or removing a batch or member yet, no per-student fee in a batch, and attendance is still marked one student at a time.
+- Passed: typecheck, lint, unit and sync tests, 3 web persistence tests, both signed-in web fixture variants. On the Android emulator development build: create batch, new and existing student into it, time clash, flexible student with a one-time class, billing plan, restart. No cloud, hosted or physical-device check; batch attendance and invoicing were not exercised on the emulator.

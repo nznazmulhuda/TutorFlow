@@ -6,6 +6,7 @@ import {
   parseAttendanceRow,
   parseReplacementRow,
   replacementOccurrence,
+  sharesBatch,
   weeklyOccurrences,
   type ClassOccurrence,
   type WeeklySchedule,
@@ -91,11 +92,21 @@ export function validateReplacementConflicts(
     .sort((a, b) => a.details.replacement.startsAt - b.details.replacement.startsAt);
   for (const [index, entry] of active.entries()) {
     const slot = entry.details.replacement;
+    const moved = rules.get(entry.details.scheduleId);
+    const together = (scheduleId: string) => {
+      const other = rules.get(scheduleId);
+      return !!moved && !!other && sharesBatch(moved, other);
+    };
     const next = active[index + 1];
-    if (next && occurrencesConflict(slot, next.details.replacement))
+    if (
+      next &&
+      !together(next.details.scheduleId) &&
+      occurrencesConflict(slot, next.details.replacement)
+    )
       throw new SyncConflict('REPLACEMENT_OVERLAP');
     const date = clock.dateAt(slot.startsAt);
     for (const [scheduleId, rule] of rules) {
+      if (together(scheduleId)) continue;
       const candidates = weeklyOccurrences(
         rule,
         addCalendarDays(date, -1),

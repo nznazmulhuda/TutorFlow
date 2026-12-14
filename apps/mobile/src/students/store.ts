@@ -3,6 +3,8 @@ import {
   addCalendarDays,
   createWallClock,
   dashboardAgenda,
+  occurrencesConflict,
+  weeklyOccurrences,
   planLocalReminders,
 } from '@tutorflow/validation';
 import { withWorkspaceLease } from '../db/workspace-lease';
@@ -18,7 +20,15 @@ import { createSyllabusStore } from '../academics/syllabus-store';
 import { createHomeworkStore } from '../academics/homework-store';
 import { createBillingStore } from '../billing/store';
 import { workspaceAdapter } from '../db/workspace-adapter';
+import { createBatchStore } from '../batches/store';
+import { randomUUID } from 'expo-crypto';
 import {
+  batchInput,
+  planFromTerms,
+  scheduleFromTerms,
+  teachingTerms,
+  type BatchInput,
+  type TeachingTerms,
   guardianCreate,
   studentCreate,
   studentStatuses,
@@ -40,6 +50,10 @@ import {
   type SyllabusStatus,
   type WeeklySchedule,
 } from '@tutorflow/validation';
+
+export type Enrollment =
+  | { batchId: string; joinedOn: string }
+  | { terms: TeachingTerms; title: string; startsOn: string; endsOn: string | null };
 
 type Status = (typeof studentStatuses)[number];
 type Input = ReturnType<typeof studentCreate.parse>;
@@ -187,6 +201,19 @@ class StudentRecord extends Model {
   setStatus(status: Status) {
     this._setRaw('status', status);
   }
+
+  setFee(amountMinor: number | null, startsOn: string) {
+    this._setRaw('monthly_fee_minor', amountMinor);
+    if (!this._getRaw('enrollment_date')) this._setRaw('enrollment_date', startsOn);
+  }
+}
+
+function weeklyRulesClash(a: WeeklySchedule, b: WeeklySchedule, timezone: string) {
+  const from = a.startsOn > b.startsOn ? a.startsOn : b.startsOn;
+  const slots = (rule: WeeklySchedule) =>
+    weeklyOccurrences(rule, from, addCalendarDays(from, 13), timezone).occurrences;
+  const other = slots(b);
+  return slots(a).some((slot) => other.some((item) => occurrencesConflict(slot, item)));
 }
 
 type StudentStore = ReturnType<typeof createStudentStore>;
@@ -246,6 +273,11 @@ function createStudentStore(name: string) {
   let examStore: ReturnType<typeof createExamStore> | undefined;
   function exams() {
     return (examStore ??= createExamStore(name, fail));
+  }
+
+  let batchStore: ReturnType<typeof createBatchStore> | undefined;
+  function batches() {
+    return (batchStore ??= createBatchStore(name, fail));
   }
 
   async function requireEditable(studentId: string) {
@@ -609,18 +641,96 @@ function createStudentStore(name: string) {
       notifySchedulingChange();
       return result;
     },
+    async listBatches() {
+      return batches().list();
+    },
+    async listBatchMembers() {
+      return batches().listMembers();
+    },
+    async createBatch(values: BatchInput, timezone: string) {
+      ensureWritable();
+      const batch = batchInput.parse(values);
+      const id = randomUUID();
+      const shared = scheduleFromTerms(batch.terms, {
+        studentId: 'batch',
+        title: batch.name,
+        startsOn: batch.startsOn,
+        endsOn: batch.endsOn,
+        batchId: id,
+      });
+      if (shared) {
+        await schedules().assertFree(shared, timezone);
+        // A batch without students has no class yet, so compare the saved batches too.
+        for (const other of await batches().list()) {
+          const rule = scheduleFromTerms(other.terms, {
+            studentId: 'batch',
+            title: other.name,
+            startsOn: other.startsOn,
+            endsOn: other.endsOn,
+          });
+          if (rule && weeklyRulesClash(shared, rule, timezone))
+            throw new Error('This time overlaps the batch ' + other.name + '.');
+        }
+      }
+      return batches().create(id, batch);
+    },
+    /** Creates the student's billing plan and class routine from a batch or their own terms. */
+    async enroll(studentId: string, choice: Enrollment, timezone: string) {
+      const prepared = await this.prepareEnrollment(studentId, choice, timezone);
+      await this.addBillingPlan(studentId, prepared.plan);
+      if (prepared.schedule) await this.createSchedule(prepared.schedule, timezone);
+      if (prepared.member) await batches().addMember(prepared.member);
+      await studentSync.write(async () => {
+        const model = await records.find(studentId);
+        await model.update((draft) =>
+          draft.setFee(
+            prepared.plan.kind === 'class-based' ? null : prepared.plan.amountMinor,
+            prepared.plan.startsOn,
+          ),
+        );
+      });
+    },
+    /** Checks everything that can fail before anything is written. */
+    async prepareEnrollment(studentId: string, choice: Enrollment, timezone: string) {
+      ensureWritable();
+      let terms: TeachingTerms;
+      let shape: { title: string; startsOn: string; endsOn: string | null; batchId?: string };
+      let member: { batchId: string; studentId: string; joinedOn: string } | undefined;
+      if ('batchId' in choice) {
+        const batch = (await batches().list()).find((item) => item.id === choice.batchId);
+        if (!batch) throw new Error('Choose a batch.');
+        if ((await batches().listMembers()).some((item) => item.studentId === studentId))
+          throw new Error('This student is already in a batch.');
+        const startsOn = choice.joinedOn > batch.startsOn ? choice.joinedOn : batch.startsOn;
+        if (batch.endsOn && startsOn > batch.endsOn)
+          throw new Error('This batch ends before the joining date.');
+        terms = batch.terms;
+        shape = { title: batch.name, startsOn, endsOn: batch.endsOn, batchId: batch.id };
+        member = { batchId: batch.id, studentId, joinedOn: choice.joinedOn };
+      } else {
+        terms = teachingTerms.parse(choice.terms);
+        shape = { title: choice.title, startsOn: choice.startsOn, endsOn: choice.endsOn };
+      }
+      if (shape.endsOn && shape.endsOn < shape.startsOn)
+        throw new Error('The last date must be on or after the first date.');
+      const plan = planFromTerms(terms, randomUUID(), shape.startsOn, shape.endsOn);
+      const schedule = scheduleFromTerms(terms, { studentId, ...shape });
+      if (schedule) await schedules().assertFree(schedule, timezone);
+      return { plan, schedule, member };
+    },
     async list() {
       const found = await records.query(Q.sortBy('full_name', Q.asc)).fetch();
       return found.map((model) => model.toStudent());
     },
     async create(values: StudentCreate) {
       const input = studentCreate.parse(values);
-      await studentSync.write(async () => {
+      return studentSync.write(async () => {
         ensureWritable();
-        await records.create((model) => {
-          model.setFields(input);
-          model.setStatus('active');
+        const model = await records.create((draft) => {
+          draft.setFields(input);
+          draft.setStatus('active');
         });
+        return model.id;
       });
     },
     async update(id: string, values: StudentCreate) {

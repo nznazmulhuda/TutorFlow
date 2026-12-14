@@ -1,6 +1,6 @@
 import { createWallClock, studentCreate, type StudentCreate } from '@tutorflow/validation';
 import { useCallback, useEffect, useState } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { LocalSchedule } from '../../src/scheduling/store';
@@ -8,11 +8,23 @@ import { ActionTile, Avatar, Group, NavRow, Segmented } from '../../src/ui/kit';
 import { formatClock } from '../../src/ui/time-input';
 import { DateField, readableDate } from '../../src/ui/date-field';
 import { useStudentSync } from '../../src/sync/use-student-sync';
-import { Choice, taka } from '../../src/billing/controls';
+import { Choice, Field, taka } from '../../src/billing/controls';
 import { Icon } from '../../src/workspace/icon';
 import { MainButton } from '../../src/auth/auth-controls';
 import { GuardianPanel } from '../../src/students/guardian-panel';
-import { openStudentStore, type LocalGuardian, type LocalStudent } from '../../src/students/store';
+import {
+  openStudentStore,
+  type Enrollment,
+  type LocalGuardian,
+  type LocalStudent,
+} from '../../src/students/store';
+import type { LocalBatch } from '../../src/batches/store';
+import {
+  emptyTerms,
+  TermsFields,
+  termsFromDraft,
+  weekdayNames,
+} from '../../src/batches/terms-fields';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
 import { WorkspacePage } from '../../src/workspace/page';
@@ -27,9 +39,17 @@ const fields = [
   { name: 'notes', label: 'Notes' },
 ] as const;
 
-const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 type Draft = Record<(typeof fields)[number]['name'] | 'fee', string>;
 type Store = Awaited<ReturnType<typeof openStudentStore>>;
+/** How a new student studies: in a batch, or alone on their own terms. */
+const emptyStudy = {
+  mode: 'single' as 'single' | 'batch',
+  batchId: '',
+  startsOn: '',
+  endsOn: '',
+  subject: '',
+  terms: emptyTerms,
+};
 const empty: Draft = {
   fullName: '',
   phone: '',
@@ -71,6 +91,9 @@ export default function StudentsScreen() {
   const [store, setStore] = useState<Store>();
   const [rows, setRows] = useState<LocalStudent[]>([]);
   const [form, setForm] = useState<{ id?: string; draft: Draft }>();
+  const [study, setStudy] = useState(emptyStudy);
+  const [batches, setBatches] = useState<LocalBatch[]>([]);
+  const { batch: requestedBatch } = useLocalSearchParams<{ batch?: string }>();
   const [guardianStudent, setGuardianStudent] = useState<LocalStudent>();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | LocalStudent['status']>('all');
@@ -178,8 +201,29 @@ export default function StudentsScreen() {
     setError(undefined);
     setSelectedId(id);
   }
+  // "New student in this batch" opens the form with that batch already chosen.
+  useEffect(() => {
+    if (!requestedBatch || !store) return;
+    setSelectedId('');
+    setGuardianStudent(undefined);
+    setError(undefined);
+    setStudy({
+      ...emptyStudy,
+      mode: 'batch',
+      batchId: requestedBatch,
+      startsOn: createWallClock(profile.timezone).dateAt(Date.now()),
+    });
+    setForm({ draft: { ...empty } });
+    void store.listBatches().then(setBatches, () => setBatches([]));
+    router.setParams({ batch: '' });
+  }, [requestedBatch, store, router, profile.timezone]);
+
   function openForm(next: { id?: string; draft: Draft }) {
     setError(undefined);
+    if (!next.id) {
+      setStudy({ ...emptyStudy, startsOn: createWallClock(profile.timezone).dateAt(Date.now()) });
+      void store?.listBatches().then(setBatches, () => setBatches([]));
+    }
     setUndo(undefined);
     // Optional fields stay folded away until there is something in them.
     setMore(
@@ -225,9 +269,26 @@ export default function StudentsScreen() {
             : `${label}: ${issue?.message ?? 'Check this field.'}`,
         );
       }
-      if (form.id) await database.update(form.id, input);
-      else await database.create(input);
+      if (form.id) {
+        await database.update(form.id, input);
+        setForm(undefined);
+        return;
+      }
+      if (study.mode === 'batch' && !study.batchId) throw new Error('Choose a batch.');
+      const choice: Enrollment =
+        study.mode === 'batch'
+          ? { batchId: study.batchId, joinedOn: study.startsOn }
+          : {
+              terms: termsFromDraft(study.terms),
+              title: study.subject.trim() || 'Tuition',
+              startsOn: study.startsOn,
+              endsOn: study.endsOn || null,
+            };
+      // Fails before the student is saved, so a clash never leaves a half-made record.
+      await database.prepareEnrollment('new-student', choice, profile.timezone);
+      const id = await database.create(input);
       setForm(undefined);
+      await database.enroll(id, choice, profile.timezone);
     });
   }
 
@@ -533,7 +594,9 @@ export default function StudentsScreen() {
                         icon="calendar"
                         title={rule.title}
                         detail={
-                          rule.weekdays.map((day) => weekdayNames[day]).join(', ') +
+                          (rule.startsOn === rule.endsOn
+                            ? readableDate(rule.startsOn)
+                            : rule.weekdays.map((day) => weekdayNames[day]).join(', ')) +
                           ' · ' +
                           formatClock(rule.startTime) +
                           ' · ' +
@@ -550,15 +613,26 @@ export default function StudentsScreen() {
                   </Text>
                 )}
                 {selected.status === 'active' && (
-                  <MainButton
-                    label="Add weekly class"
-                    onPress={() =>
-                      router.navigate({
-                        pathname: '/workspace/schedule',
-                        params: { compose: '1', student: selected.id },
-                      })
-                    }
-                  />
+                  <>
+                    <MainButton
+                      label="Add weekly class"
+                      onPress={() =>
+                        router.navigate({
+                          pathname: '/workspace/schedule',
+                          params: { compose: '1', student: selected.id },
+                        })
+                      }
+                    />
+                    <Choice
+                      title="Add one class"
+                      onPress={() =>
+                        router.navigate({
+                          pathname: '/workspace/schedule',
+                          params: { compose: 'once', student: selected.id },
+                        })
+                      }
+                    />
+                  </>
                 )}
               </>
             )}
@@ -720,10 +794,13 @@ export default function StudentsScreen() {
               { name: 'fullName', label: 'Full name' },
               { name: 'phone', label: 'Phone' },
               { name: 'grade', label: 'Class or grade' },
-              { name: 'fee', label: 'Monthly fee (BDT)' },
+              // A new student's fee and start date come from the tuition section below.
+              ...(form.id ? [{ name: 'fee', label: 'Monthly fee (BDT)' }] : []),
               ...(more
-                ? fields.filter((field) =>
-                    ['institution', 'address', 'enrollmentDate', 'notes'].includes(field.name),
+                ? fields.filter(
+                    (field) =>
+                      ['institution', 'address', 'notes'].includes(field.name) ||
+                      (!!form.id && field.name === 'enrollmentDate'),
                   )
                 : []),
             ] as ReadonlyArray<{ name: keyof Draft; label: string }>
@@ -778,6 +855,79 @@ export default function StudentsScreen() {
                 + More details (school, address, notes)
               </Text>
             </Pressable>
+          )}
+          {!form.id && (
+            <View className="gap-3">
+              <Text className="text-lg font-bold" style={{ color: palette.text }}>
+                Tuition
+              </Text>
+              <Segmented
+                value={study.mode}
+                onChange={(mode) => setStudy((previous) => ({ ...previous, mode }))}
+                options={[
+                  { value: 'single', label: 'Single' },
+                  { value: 'batch', label: 'Batch' },
+                ]}
+              />
+              {study.mode === 'batch' && (
+                <>
+                  {batches.length ? (
+                    <View className="flex-row flex-wrap gap-2">
+                      {batches.map((batch) => (
+                        <Choice
+                          key={batch.id}
+                          title={batch.name}
+                          selected={study.batchId === batch.id}
+                          disabled={busy}
+                          onPress={() =>
+                            setStudy((previous) => ({ ...previous, batchId: batch.id }))
+                          }
+                        />
+                      ))}
+                    </View>
+                  ) : (
+                    <>
+                      <Text style={{ color: palette.secondary }}>No batches yet.</Text>
+                      <Choice
+                        title="Create a batch"
+                        onPress={() => router.navigate('/workspace/batches')}
+                      />
+                    </>
+                  )}
+                  <Text className="text-xs" style={{ color: palette.secondary }}>
+                    Fee, payment type and class time come from the batch.
+                  </Text>
+                </>
+              )}
+              <DateField
+                label={study.mode === 'batch' ? 'Joining date' : 'First date'}
+                value={study.startsOn}
+                disabled={busy}
+                change={(startsOn) => setStudy((previous) => ({ ...previous, startsOn }))}
+              />
+              {study.mode === 'single' && (
+                <>
+                  <DateField
+                    label="Last date (optional)"
+                    value={study.endsOn}
+                    optional
+                    disabled={busy}
+                    change={(endsOn) => setStudy((previous) => ({ ...previous, endsOn }))}
+                  />
+                  <Field
+                    label="Subject (optional)"
+                    value={study.subject}
+                    disabled={busy}
+                    change={(subject) => setStudy((previous) => ({ ...previous, subject }))}
+                  />
+                  <TermsFields
+                    value={study.terms}
+                    disabled={busy}
+                    change={(terms) => setStudy((previous) => ({ ...previous, terms }))}
+                  />
+                </>
+              )}
+            </View>
           )}
         </View>
       )}
