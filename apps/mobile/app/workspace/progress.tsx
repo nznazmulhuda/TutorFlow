@@ -1,4 +1,5 @@
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { readableDate } from '../../src/ui/date-field';
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
@@ -57,7 +58,7 @@ export default function ProgressScreen() {
         ],
         [
           'Homework',
-          summary.homework.total + ' assignments',
+          summary.homework.total + (summary.homework.total === 1 ? ' assignment' : ' assignments'),
           summary.homework.reviewed +
             ' reviewed · ' +
             summary.homework.submitted +
@@ -136,7 +137,7 @@ export default function ProgressScreen() {
                 {exam.title} · {exam.subject}
               </Text>
               <Text style={{ color: palette.secondary }}>
-                {exam.heldOn} ·{' '}
+                {readableDate(exam.heldOn)} ·{' '}
                 {exam.result
                   ? exam.result.earnedHundredths / 100 +
                     ' / ' +

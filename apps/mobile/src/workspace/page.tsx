@@ -15,12 +15,18 @@ export function WorkspacePage({
   floating,
   onBack,
   backLabel = 'Back',
+  headerRight,
+  footer,
 }: {
   title?: string;
   header?: ReactNode;
   /** Shows a back arrow beside the title and handles the Android back button. */
   onBack?: () => void;
   backLabel?: string;
+  /** A small action at the far end of the title row. */
+  headerRight?: ReactNode;
+  /** Main action, pinned above the tabs so it never needs scrolling. */
+  footer?: ReactNode;
   children: ReactNode;
   transitionKey?: string;
   floating?: ReactNode;
@@ -43,13 +49,14 @@ export function WorkspacePage({
     <KeyboardAvoidingView
       className="flex-1"
       behavior={Platform.OS === 'web' ? undefined : 'padding'}
-      style={{ backgroundColor: palette.background }}
+      // The top inset sits outside the scroll view, so text never runs under the clock.
+      style={{ backgroundColor: palette.background, paddingTop: insets.top }}
     >
       <ScrollView
         key={transitionKey}
         style={{ backgroundColor: palette.background }}
         contentContainerStyle={{
-          paddingTop: insets.top + 16,
+          paddingTop: 16,
           paddingHorizontal: 20,
           paddingBottom: floating ? 96 : 28,
         }}
@@ -73,7 +80,8 @@ export function WorkspacePage({
                   >
                     <Icon name="back" color={palette.text} />
                   </Pressable>
-                  {heading}
+                  <View className="flex-1">{heading}</View>
+                  {headerRight}
                 </View>
               ) : (
                 heading
@@ -91,6 +99,9 @@ export function WorkspacePage({
           </View>
         </Animated.View>
       </ScrollView>
+      {footer && (
+        <View className="w-full max-w-3xl gap-2 self-center px-5 pb-3 pt-2">{footer}</View>
+      )}
       {floating && <View className="absolute bottom-4 right-5">{floating}</View>}
     </KeyboardAvoidingView>
   );

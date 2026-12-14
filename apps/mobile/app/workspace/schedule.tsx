@@ -12,13 +12,15 @@ import {
   type ClassSnapshot,
 } from '@tutorflow/validation';
 import { MainButton } from '../../src/auth/auth-controls';
+import { Avatar, Group, NavRow } from '../../src/ui/kit';
 import { AttendancePanel, outcomeLabels } from '../../src/scheduling/attendance-panel';
 import { MovePanel } from '../../src/scheduling/move-panel';
 import type { LocalReplacement, LocalSchedule } from '../../src/scheduling/store';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { DateField, readableDate } from '../../src/ui/date-field';
-import { formatClock, formatTimeInput } from '../../src/ui/time-input';
+import { TimeField } from '../../src/ui/time-field';
+import { formatClock } from '../../src/ui/time-input';
 import { useAppearance } from '../../src/workspace/appearance';
 import { MonthCalendar } from '../../src/scheduling/month-calendar';
 import { Icon } from '../../src/workspace/icon';
@@ -29,7 +31,7 @@ const fields = [
   ['title', 'Class title', 'Mathematics'],
   ['startsOn', 'First date', ''],
   ['endsOn', 'Last date (optional)', ''],
-  ['startTime', 'Start time (24-hour)', '16:00'],
+  ['startTime', 'Start time', ''],
   ['durationMinutes', 'Class duration (minutes)', '60'],
   ['travelBufferMinutes', 'Travel buffer (minutes)', '0'],
 ] as const;
@@ -49,10 +51,11 @@ export default function ScheduleScreen() {
   const { tutorId, profile } = useWorkspace();
   const { palette } = useAppearance();
   const router = useRouter();
-  const { compose, session: requestedSession } = useLocalSearchParams<{
-    compose?: string;
-    session?: string;
-  }>();
+  const {
+    compose,
+    session: requestedSession,
+    student: requestedStudent,
+  } = useLocalSearchParams<{ compose?: string; session?: string; student?: string }>();
   const timezone = profile.timezone;
   const today = createWallClock(timezone).dateAt(Date.now());
   const [selected, setSelected] = useState(today);
@@ -73,8 +76,11 @@ export default function ScheduleScreen() {
     setSessionKey('');
     setAttendanceKey('');
     setMoveKey('');
-    router.setParams({ compose: '' });
-  }, [compose, router, selected]);
+    if (requestedStudent) setStudentId(requestedStudent);
+    router.setParams({ compose: '', student: '' });
+  }, [compose, requestedStudent, router, selected]);
+  const [moreOptions, setMoreOptions] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [draft, setDraft] = useState(() => initialDraft(today));
   const [days, setDays] = useState<number[]>([]);
   const [studentId, setStudentId] = useState('');
@@ -198,6 +204,11 @@ export default function ScheduleScreen() {
       row.rule.id + ':' + row.originalDate + (row.replacedOriginal ? ':original' : ':active') ===
       sessionKey,
   );
+  const canRecord =
+    !!session &&
+    !session.replacedOriginal &&
+    session.startsAt <= Date.now() &&
+    !byOccurrence.get(session.rule.id + ':' + session.originalDate)?.outcome;
   const closeSession = () => {
     setSessionKey('');
     setAttendanceKey('');
@@ -267,7 +278,8 @@ export default function ScheduleScreen() {
       const store = await openStudentStore(tutorId);
       const created = await store.createSchedule(candidate, timezone);
       setSchedules((previous) => [...previous, created]);
-      setSelected(candidate.startsOn);
+      // Show the first day the class actually falls on.
+      setSelected(proposed.occurrences[0]!.localDate);
       setAdding(false);
       setDraft(initialDraft(candidate.startsOn));
       setStudentId('');
@@ -310,6 +322,28 @@ export default function ScheduleScreen() {
             <Icon name="plus" color={palette.background} size={25} />
           </Pressable>
         )
+      }
+      footer={
+        adding && !!activeStudents.length && !loading ? (
+          <>
+            {!!problem && (
+              <Text accessibilityRole="alert" style={{ color: palette.danger }}>
+                {problem}
+              </Text>
+            )}
+            <MainButton
+              label={saving ? 'Saving…' : 'Save weekly class'}
+              disabled={saving || !!storageIssue}
+              onPress={() => void save()}
+            />
+          </>
+        ) : session && canRecord && !attendanceKey && !moveKey ? (
+          <MainButton
+            label="Complete class"
+            disabled={!!storageIssue}
+            onPress={() => setAttendanceKey(session.rule.id + ':' + session.originalDate)}
+          />
+        ) : undefined
       }
       onBack={
         adding
@@ -356,22 +390,21 @@ export default function ScheduleScreen() {
       ) : (
         <>
           {!adding && (
-            <View
-              className="gap-3 rounded-2xl border p-4"
-              style={{ backgroundColor: palette.surface, borderColor: palette.border }}
-            >
-              <Text
-                accessibilityRole="header"
-                className="text-xl font-semibold"
-                style={{ color: palette.text }}
-              >
-                {new Intl.DateTimeFormat('en', {
-                  weekday: 'short',
-                  month: 'short',
-                  day: 'numeric',
-                  timeZone: 'UTC',
-                }).format(new Date(selected + 'T12:00:00Z'))}
-              </Text>
+            <View className="gap-2">
+              {!session && (
+                <Text
+                  accessibilityRole="header"
+                  className="text-lg font-bold"
+                  style={{ color: palette.text }}
+                >
+                  {new Intl.DateTimeFormat('en', {
+                    weekday: 'short',
+                    month: 'short',
+                    day: 'numeric',
+                    timeZone: 'UTC',
+                  }).format(new Date(selected + 'T12:00:00Z'))}
+                </Text>
+              )}
               {!next.length && (
                 <Text style={{ color: palette.secondary }}>No classes scheduled for this day.</Text>
               )}
@@ -388,63 +421,71 @@ export default function ScheduleScreen() {
                   const key = rule.id + ':' + originalDate;
                   const outcome = byOccurrence.get(key)?.outcome;
                   const rowKey = key + (replacedOriginal ? ':original' : ':active');
+                  const name = names.get(rule.studentId) ?? 'Student';
                   if (!session)
                     return (
                       <Pressable
                         key={rowKey}
                         accessibilityRole="button"
                         accessibilityLabel={'Open class session: ' + rule.title}
-                        onPress={() => setSessionKey(rowKey)}
-                        className="min-h-[62px] flex-row items-center gap-2.5 rounded-xl px-2 py-2 active:opacity-75"
-                        style={{ backgroundColor: palette.background }}
+                        onPress={() => {
+                          setMessage('');
+                          setSessionKey(rowKey);
+                        }}
+                        className="min-h-[64px] flex-row items-center gap-3 rounded-xl px-3 py-2.5 active:opacity-75"
+                        style={{ backgroundColor: palette.surface }}
                       >
-                        <Text className="w-16 text-xs font-bold" style={{ color: palette.text }}>
+                        <Text
+                          className="w-[70px] text-xs font-bold"
+                          style={{ color: palette.text }}
+                        >
                           {formatClock(startTime)}
                         </Text>
                         <View className="min-w-0 flex-1 gap-1">
                           <Text className="font-bold" style={{ color: palette.text }}>
-                            {names.get(rule.studentId) ?? 'Student'}
+                            {name}
                           </Text>
                           <Text className="text-xs" style={{ color: palette.secondary }}>
                             {rule.title} · {rule.durationMinutes} min
+                            {replacedOriginal ? ' · Moved' : ''}
+                            {outcome ? ' · ' + outcomeLabels[outcome.status] : ''}
                           </Text>
                         </View>
-                        <Icon
-                          name={outcome?.status === 'completed' ? 'check' : 'chevron'}
-                          color={palette.accent}
-                          size={16}
-                        />
+                        {outcome?.status === 'completed' ? (
+                          <View
+                            className="h-6 w-6 items-center justify-center rounded-full"
+                            style={{ backgroundColor: palette.accent + '25' }}
+                          >
+                            <Icon name="check" color={palette.accent} size={14} />
+                          </View>
+                        ) : (
+                          <Icon name="chevron" color={palette.secondary} size={14} />
+                        )}
                       </Pressable>
                     );
                   return (
-                    <View
-                      key={key + (replacedOriginal ? ':original' : ':active')}
-                      className="gap-1 border-t py-2"
-                      style={{ borderColor: palette.border }}
-                    >
+                    <View key={rowKey} className="gap-2.5">
                       <View
-                        className="flex-row items-center gap-3 rounded-xl px-3 py-3"
-                        style={{ backgroundColor: palette.background }}
+                        className="flex-row items-center gap-3 rounded-2xl p-4"
+                        style={{ backgroundColor: palette.surface }}
                       >
-                        <Icon name="students" color={palette.accent} />
-                        <View className="flex-1">
+                        <Avatar name={name} size={44} />
+                        <View className="min-w-0 flex-1 gap-0.5">
                           <Text className="font-bold" style={{ color: palette.text }}>
-                            {names.get(rule.studentId) ?? 'Student'}
+                            {name}
                           </Text>
                           <Text className="text-xs" style={{ color: palette.secondary }}>
                             {rule.title} · {rule.durationMinutes} min
                           </Text>
                         </View>
                       </View>
-                      <View
-                        className="flex-row items-center gap-3 rounded-xl px-3 py-3"
-                        style={{ backgroundColor: palette.background }}
-                      >
-                        <Icon name="calendar" color={palette.accent} />
-                        <Text style={{ color: palette.text }}>
-                          {readableDate(localDate)} · {formatClock(startTime)}
-                        </Text>
-                      </View>
+                      <Group>
+                        <NavRow
+                          icon="calendar"
+                          title={readableDate(localDate)}
+                          detail={formatClock(startTime)}
+                        />
+                      </Group>
                       {move && !replacedOriginal && (
                         <Text style={{ color: palette.secondary }}>
                           {move.kind === 'makeup' ? 'Makeup' : 'Rescheduled'} · originally{' '}
@@ -457,7 +498,7 @@ export default function ScheduleScreen() {
                           {formatClock(move.startTime)}
                         </Text>
                       ) : outcome ? (
-                        <Text style={{ color: palette.accent }}>
+                        <Text className="font-bold" style={{ color: palette.accent }}>
                           {outcomeLabels[outcome.status]}
                         </Text>
                       ) : attendanceKey === key ? (
@@ -493,62 +534,57 @@ export default function ScheduleScreen() {
                             setReplacements((previous) => [...previous, saved]);
                           }}
                         />
-                      ) : (
-                        <View className="gap-2">
-                          <Pressable
-                            accessibilityRole="button"
-                            className="min-h-12 justify-center rounded-xl border px-3"
-                            style={{ borderColor: palette.border }}
-                            accessibilityLabel={
-                              'Record class result for ' + rule.title + ' on ' + localDate
-                            }
-                            disabled={!!storageIssue}
-                            onPress={() => {
-                              setMoveKey('');
-                              setAttendanceKey(key);
-                            }}
-                          >
-                            <Text style={{ color: palette.accent }}>
-                              Attendance · Record class result
-                            </Text>
-                          </Pressable>
-                          {!move && (
-                            <Pressable
-                              accessibilityRole="button"
-                              className="min-h-12 justify-center rounded-xl border px-3"
-                              style={{ borderColor: palette.border }}
-                              accessibilityLabel={'Move ' + rule.title + ' on ' + localDate}
-                              disabled={!!storageIssue}
-                              onPress={() => {
-                                setAttendanceKey('');
-                                setMoveKey(key);
-                              }}
-                            >
-                              <Text style={{ color: palette.accent }}>
-                                {startsAt <= Date.now() ? 'Schedule makeup' : 'Reschedule'}
-                              </Text>
-                            </Pressable>
-                          )}
-                        </View>
-                      )}
+                      ) : null}
                       {!attendanceKey && !moveKey && (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() =>
-                            router.navigate({
-                              pathname: '/workspace/homework',
-                              params: { student: rule.studentId },
-                            })
-                          }
-                          className="min-h-12 flex-row items-center gap-2 rounded-xl px-3"
-                          style={{ backgroundColor: palette.background }}
-                        >
-                          <Icon name="check" color={palette.accent} size={17} />
-                          <Text style={{ color: palette.text }} className="flex-1">
-                            Homework
-                          </Text>
-                          <Icon name="chevron" color={palette.secondary} size={16} />
-                        </Pressable>
+                        <Group>
+                          {!outcome && !replacedOriginal && (
+                            <NavRow
+                              icon="check"
+                              title="Attendance"
+                              detail={
+                                startsAt <= Date.now()
+                                  ? 'Mark present, absent or cancelled'
+                                  : 'Cancel before the class starts'
+                              }
+                              label={'Record class result for ' + rule.title + ' on ' + localDate}
+                              onPress={
+                                storageIssue
+                                  ? undefined
+                                  : () => {
+                                      setMoveKey('');
+                                      setAttendanceKey(key);
+                                    }
+                              }
+                            />
+                          )}
+                          <NavRow
+                            icon="cap"
+                            title="Homework"
+                            detail="Assign or view homework"
+                            onPress={() =>
+                              router.navigate({
+                                pathname: '/workspace/homework',
+                                params: { student: rule.studentId },
+                              })
+                            }
+                          />
+                          {!outcome && !replacedOriginal && !move && (
+                            <NavRow
+                              icon="calendar"
+                              title={startsAt <= Date.now() ? 'Schedule makeup' : 'Reschedule'}
+                              detail="Change date or time"
+                              label={'Move ' + rule.title + ' on ' + localDate}
+                              onPress={
+                                storageIssue
+                                  ? undefined
+                                  : () => {
+                                      setAttendanceKey('');
+                                      setMoveKey(key);
+                                    }
+                              }
+                            />
+                          )}
+                        </Group>
                       )}
                     </View>
                   );
@@ -624,59 +660,84 @@ export default function ScheduleScreen() {
                           </Pressable>
                         ))}
                       </View>
-                      {fields.map(([key, label, placeholder]) =>
-                        key === 'startsOn' || key === 'endsOn' ? (
-                          <DateField
-                            key={key}
-                            label={label}
-                            value={draft[key]}
-                            optional={key === 'endsOn'}
-                            change={(value) =>
-                              setDraft((previous) => ({ ...previous, [key]: value }))
-                            }
-                          />
-                        ) : (
-                          <View className="gap-1" key={key}>
-                            <Text style={{ color: palette.text }}>{label}</Text>
-                            <TextInput
-                              accessibilityLabel={label}
+                      {fields
+                        .filter(
+                          ([key]) =>
+                            moreOptions || (key !== 'endsOn' && key !== 'travelBufferMinutes'),
+                        )
+                        .map(([key, label, placeholder]) =>
+                          key === 'startsOn' || key === 'endsOn' ? (
+                            <DateField
+                              key={key}
+                              label={label}
                               value={draft[key]}
-                              onChangeText={(value) =>
-                                setDraft((previous) => ({
-                                  ...previous,
-                                  [key]: key === 'startTime' ? formatTimeInput(value) : value,
-                                }))
+                              optional={key === 'endsOn'}
+                              change={(value) =>
+                                setDraft((previous) => ({ ...previous, [key]: value }))
                               }
-                              keyboardType={key === 'title' ? 'default' : 'number-pad'}
-                              placeholder={placeholder}
-                              placeholderTextColor={palette.secondary}
-                              className="min-h-12 rounded-lg border px-3"
-                              style={{ color: palette.text, borderColor: palette.border }}
                             />
-                          </View>
-                        ),
-                      )}
-                      {!!problem && (
-                        <Text accessibilityRole="alert" style={{ color: palette.danger }}>
-                          {problem}
-                        </Text>
+                          ) : key === 'startTime' ? (
+                            <TimeField
+                              key={key}
+                              label={label}
+                              value={draft.startTime}
+                              change={(startTime) =>
+                                setDraft((previous) => ({ ...previous, startTime }))
+                              }
+                            />
+                          ) : (
+                            <View className="gap-1" key={key}>
+                              <Text style={{ color: palette.text }}>{label}</Text>
+                              <TextInput
+                                accessibilityLabel={label}
+                                value={draft[key]}
+                                onChangeText={(value) =>
+                                  setDraft((previous) => ({
+                                    ...previous,
+                                    [key]: value,
+                                  }))
+                                }
+                                keyboardType={key === 'title' ? 'default' : 'number-pad'}
+                                placeholder={placeholder}
+                                placeholderTextColor={palette.secondary}
+                                className="min-h-12 rounded-lg border px-3"
+                                style={{ color: palette.text, borderColor: palette.border }}
+                              />
+                            </View>
+                          ),
+                        )}
+                      {!moreOptions && (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => setMoreOptions(true)}
+                          className="min-h-11 justify-center self-start"
+                        >
+                          <Text className="font-semibold" style={{ color: palette.accent }}>
+                            + More options (last date, travel time)
+                          </Text>
+                        </Pressable>
                       )}
                       {!!message && (
                         <Text accessibilityLiveRegion="polite" style={{ color: palette.accent }}>
                           {message}
                         </Text>
                       )}
-                      <MainButton
-                        label={saving ? 'Saving…' : 'Save weekly class'}
-                        disabled={saving || !!storageIssue}
-                        onPress={() => void save()}
-                      />
                     </>
                   )}
                 </View>
               )}
 
-              {!adding && (
+              {!adding && !showHistory && (
+                <Group>
+                  <NavRow
+                    icon="chart"
+                    title="Recent class history"
+                    value={history.length ? String(history.length) : undefined}
+                    onPress={() => setShowHistory(true)}
+                  />
+                </Group>
+              )}
+              {!adding && showHistory && (
                 <View
                   className="gap-3 rounded-2xl border p-4"
                   style={{ backgroundColor: palette.surface, borderColor: palette.border }}
@@ -703,11 +764,11 @@ export default function ScheduleScreen() {
                         {row.title} · {row.studentName}
                       </Text>
                       <Text style={{ color: palette.secondary }}>
-                        {row.localDate} · {outcomeLabels[row.outcome.status]}
+                        {readableDate(row.localDate)} · {outcomeLabels[row.outcome.status]}
                       </Text>
                       {row.originalLocalDate && (
                         <Text style={{ color: palette.secondary }}>
-                          Originally scheduled for {row.originalLocalDate}
+                          Originally scheduled for {readableDate(row.originalLocalDate)}
                         </Text>
                       )}
                       {row.outcome.status === 'completed' && (

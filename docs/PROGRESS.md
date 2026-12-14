@@ -212,3 +212,11 @@
 - Report months change with arrows, and the six-month trend reads the ledger once instead of once per month. Reminders no longer recalculate on every screen change.
 - The CI workflow on `dev` now builds two signed QA APKs: arm64-v8a (phone) and x86_64 (emulator).
 - Verified locally on Expo Web with synthetic data. Keyboard, back button, dialer links and performance on Android are not yet verified on a device.
+
+## 13 December: Emulator QA fixes and approved-design pass
+
+- Emulator QA (Android 14 x86_64, QA release APK) found: session lost after restart for accounts created in the app, stale outstanding total after an invoice was issued, content under the status bar, form errors off screen, nearly invisible off switches, extra loading screens after sign-in, and reminders that Android may delay.
+- Changes: registration now honours "Remember this device"; Home opens from the saved profile while the server check runs behind it; one splash screen; Students, Payments, Schedule, Settings and Notifications reworked toward `docs/design/tutorflow-approved-ui.png`; reminder settings link to the exact-alarm permission.
+- Checks: typecheck, lint, unit and sync tests, the 3 web persistence tests and both signed-in web fixture variants passed. Web results are not native validation.
+- Local Android development build: JDK 17, SDK 36 and NDK 27.1 on D:, Node 24.22.1, Metro bound to localhost.
+- Times are entered as 12-hour with AM/PM and stored as 24-hour; the plain "Checking app lock" page is replaced by the splash. Checked on the emulator development build: session survives restart, add student, add weekly class, class session. Cloud sync is enabled only in the local development server; the hosted API answers it with 503, so sync is not working yet (server flags and database migration state unverified).

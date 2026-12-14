@@ -1,8 +1,9 @@
 import { Redirect, Tabs, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, StatusBar, Text, View, type ColorValue } from 'react-native';
+import { StatusBar, Text, View, type ColorValue } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Splash } from '../../src/ui/splash';
 import { Icon, type IconName } from '../../src/workspace/icon';
 import { WorkspaceLock } from '../../src/device/workspace-lock';
 import {
@@ -88,26 +89,18 @@ export default function WorkspaceLayout() {
   const router = useRouter();
 
   if (access.state === 'onboarding') return <Redirect href="/sign-in" />;
+  if (access.state === 'loading') return <Splash />;
   if (access.state !== 'ready') {
     return (
       <View className="flex-1 items-center justify-center bg-flow-bg p-5">
-        {access.state === 'loading' ? (
-          <View className="items-center gap-3">
-            <ActivityIndicator color="#12E0B4" />
-            <Text accessibilityLiveRegion="polite" className="text-flow-secondary">
-              Checking workspace access…
-            </Text>
-          </View>
-        ) : (
-          <View className="w-full max-w-sm gap-4">
-            <Text accessibilityRole="alert" className="text-base leading-6 text-flow-text">
-              TutorFlow could not verify access to your workspace. Check your connection and try
-              again.
-            </Text>
-            <MainButton label="Check again" onPress={() => setRetry((previous) => previous + 1)} />
-            <TextAction label="Account and sign out" onPress={() => router.push('/sign-in')} />
-          </View>
-        )}
+        <View className="w-full max-w-sm gap-4">
+          <Text accessibilityRole="alert" className="text-base leading-6 text-flow-text">
+            TutorFlow could not verify access to your workspace. Check your connection and try
+            again.
+          </Text>
+          <MainButton label="Check again" onPress={() => setRetry((previous) => previous + 1)} />
+          <TextAction label="Account and sign out" onPress={() => router.push('/sign-in')} />
+        </View>
       </View>
     );
   }

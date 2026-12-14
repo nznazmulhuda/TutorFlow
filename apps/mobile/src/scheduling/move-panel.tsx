@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { replacementInput, type ReplacementInput } from '@tutorflow/validation';
 import { MainButton } from '../auth/auth-controls';
 import { useAppearance } from '../workspace/appearance';
 import { DateField } from '../ui/date-field';
-import { formatTimeInput } from '../ui/time-input';
+import { TimeField } from '../ui/time-field';
 
 export function MovePanel({
   defaultDate,
@@ -25,7 +25,7 @@ export function MovePanel({
   async function save() {
     const parsed = replacementInput.safeParse({ localDate: date.trim(), startTime: time.trim() });
     if (!parsed.success) {
-      setError('Enter a valid date and a 24-hour start time.');
+      setError('Enter a valid date and start time.');
       return;
     }
     setBusy(true);
@@ -45,20 +45,7 @@ export function MovePanel({
         Only this class moves. The weekly routine stays the same. Time zone: {timezone}.
       </Text>
       <DateField label="New date" value={date} change={setDate} disabled={busy} />
-      <View className="gap-1">
-        <Text style={{ color: palette.text }}>New time (24-hour)</Text>
-        <TextInput
-          accessibilityLabel="New time (24-hour)"
-          editable={!busy}
-          value={time}
-          onChangeText={(value) => setTime(formatTimeInput(value))}
-          keyboardType="number-pad"
-          placeholder="16:00"
-          placeholderTextColor={palette.secondary}
-          className="min-h-12 rounded-lg border px-3"
-          style={{ color: palette.text, borderColor: palette.border }}
-        />
-      </View>
+      <TimeField label="New time" value={time} change={setTime} disabled={busy} />
       {!!error && (
         <Text accessibilityRole="alert" style={{ color: palette.danger }}>
           {error}

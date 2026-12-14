@@ -1,13 +1,21 @@
 import { tutorProfileInput } from '@tutorflow/validation';
 import type { TutorProfile } from '@tutorflow/validation';
 import type { User } from 'firebase/auth';
-import { Link } from 'expo-router';
+import { Redirect } from 'expo-router';
+import { Splash } from '../ui/splash';
+import { saveVerifiedProfile } from '../workspace/offline-profile';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { fieldClass, MainButton, TextAction } from './auth-controls';
 import { makeProfileClient, ProfileServiceError } from './profile-client';
 
-type ProfileUser = Pick<User, 'getIdToken'>;
+type ProfileUser = Pick<User, 'getIdToken' | 'uid'>;
+
+/** Keeps the verified profile, so Home opens from it without a second wait. */
+async function remember(tutorId: string, profile: TutorProfile) {
+  const projectId = process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID;
+  if (projectId) await saveVerifiedProfile(projectId, tutorId, profile).catch(() => {});
+}
 
 type State =
   | { kind: 'loading' }
@@ -48,7 +56,8 @@ export function TutorProfileScreen({
     const controller = new AbortController();
     if (!api) return;
     void api.load(controller.signal).then(
-      (profile) => {
+      async (profile) => {
+        if (profile && !controller.signal.aborted) await remember(user.uid, profile);
         if (!controller.signal.aborted)
           setState(profile ? { kind: 'saved', profile } : { kind: 'new' });
       },
@@ -58,7 +67,7 @@ export function TutorProfileScreen({
       },
     );
     return () => controller.abort();
-  }, [api, attempt]);
+  }, [api, attempt, user.uid]);
 
   useEffect(() => () => activeSave.current?.abort(), []);
 
@@ -79,6 +88,7 @@ export function TutorProfileScreen({
     setBusy(true);
     try {
       const profile = await api.save(parsed.data, controller.signal);
+      await remember(user.uid, profile);
       if (!controller.signal.aborted) setState({ kind: 'saved', profile });
     } catch (reason) {
       if (!controller.signal.aborted) setError(messageFor(reason));
@@ -99,7 +109,9 @@ export function TutorProfileScreen({
     }
   }
 
-  const heading = state.kind === 'saved' ? state.profile.displayName : 'Set up your tutor profile';
+  // A finished profile goes straight to Home, with no screen in between.
+  if (state.kind === 'saved') return <Redirect href="/workspace" />;
+  if (api && state.kind === 'loading') return <Splash />;
   return (
     <KeyboardAvoidingView
       className="flex-1 bg-flow-bg"
@@ -115,16 +127,11 @@ export function TutorProfileScreen({
             accessibilityRole="header"
             className="text-3xl font-bold tracking-tight text-flow-text"
           >
-            {heading}
+            Set up your tutor profile
           </Text>
           {!api && (
             <Text accessibilityRole="alert" className="text-base leading-6 text-flow-secondary">
               Your email is verified. This preview is not connected to a profile service yet.
-            </Text>
-          )}
-          {api && state.kind === 'loading' && (
-            <Text accessibilityLiveRegion="polite" className="text-base text-flow-secondary">
-              Checking your profile…
             </Text>
           )}
           {api && state.kind === 'unavailable' && (
@@ -178,31 +185,6 @@ export function TutorProfileScreen({
                 disabled={busy}
               />
             </>
-          )}
-          {state.kind === 'saved' && (
-            <View className="gap-2 rounded-xl border border-flow-line bg-flow-raised p-4">
-              <Text
-                accessibilityLiveRegion="polite"
-                className="text-base font-semibold text-flow-text"
-              >
-                Your tutor profile is ready.
-              </Text>
-              <Text className="text-sm text-flow-secondary">
-                Time zone: {state.profile.timezone}
-              </Text>
-              <Text className="text-sm text-flow-secondary">
-                Currency: {state.profile.currency}
-              </Text>
-            </View>
-          )}
-          {state.kind === 'saved' && (
-            <Link
-              href="/workspace"
-              replace
-              className="self-start rounded-xl bg-flow-primary px-4 py-3 text-base font-semibold text-flow-bg"
-            >
-              Open workspace
-            </Link>
           )}
           {error && (
             <Text accessibilityRole="alert" className="text-sm text-flow-error">

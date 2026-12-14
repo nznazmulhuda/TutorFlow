@@ -15,6 +15,9 @@ import assetCheck from '../../assets/ui/check.png';
 import assetEye from '../../assets/ui/eye.png';
 import assetEyeOff from '../../assets/ui/eye-off.png';
 import assetCap from '../../assets/ui/cap.png';
+import assetPhone from '../../assets/ui/phone.png';
+import assetMessage from '../../assets/ui/message.png';
+import assetEdit from '../../assets/ui/edit.png';
 
 // Local vector-derived assets work offline and in the installed dev client.
 const icons = {
@@ -34,6 +37,9 @@ const icons = {
   eye: assetEye,
   'eye-off': assetEyeOff,
   cap: assetCap,
+  phone: assetPhone,
+  message: assetMessage,
+  edit: assetEdit,
 };
 export type IconName = keyof typeof icons;
 

@@ -13,7 +13,7 @@ import {
 } from '@tutorflow/validation';
 import { MainButton } from '../auth/auth-controls';
 import { useAppearance } from '../workspace/appearance';
-import { DateField } from '../ui/date-field';
+import { DateField, readableDate } from '../ui/date-field';
 import { Card, Choice, Field, amountMinor, taka } from './controls';
 
 const labels = {
@@ -306,7 +306,7 @@ export function ExpensesPanel({
             style={{ borderColor: palette.border }}
           >
             <Text style={{ color: palette.text }}>
-              {event.on} ·{' '}
+              {readableDate(event.on)} ·{' '}
               {event.kind === 'expense'
                 ? labels[event.category] +
                   ' · ' +
@@ -322,12 +322,14 @@ export function ExpensesPanel({
             {event.kind === 'expense' && !reversed.has(event.id) && (
               <View className="flex-row flex-wrap gap-2">
                 <Choice
-                  title={'Correct expense on ' + event.on}
+                  title="Correct"
+                  label={'Correct expense on ' + event.on}
                   disabled={disabled || !!form}
                   onPress={() => begin(event.id, event)}
                 />
                 <Choice
-                  title={'Reverse expense on ' + event.on}
+                  title="Reverse"
+                  label={'Reverse expense on ' + event.on}
                   disabled={disabled || !!form}
                   onPress={() => begin(event.id)}
                 />

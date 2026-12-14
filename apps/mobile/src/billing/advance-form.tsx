@@ -1,4 +1,5 @@
 import { randomUUID } from 'expo-crypto';
+import { readableDate } from '../ui/date-field';
 import { useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import type { LedgerCommand } from '@tutorflow/validation';
@@ -69,7 +70,7 @@ export function AdvanceForm({
         {sources.map((item) => (
           <Choice
             key={item.paymentId}
-            title={item.on + ' · ' + item.method + ' · ' + taka(item.remainingMinor)}
+            title={readableDate(item.on) + ' · ' + item.method + ' · ' + taka(item.remainingMinor)}
             selected={sourceId === item.paymentId}
             disabled={busy}
             onPress={() => setSourceId(item.paymentId)}

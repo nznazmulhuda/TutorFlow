@@ -9,7 +9,11 @@ import { Card, Choice, taka } from '../../src/billing/controls';
 import { PaymentForm, PlanForm, planNames } from '../../src/billing/forms';
 import { PauseForm } from '../../src/billing/pause-form';
 import { downloadLocalFile, Receipt } from '../../src/billing/receipt';
+import { MainButton } from '../../src/auth/auth-controls';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
+import { readableDate } from '../../src/ui/date-field';
+import { useHardwareBack } from '../../src/ui/use-hardware-back';
+import { Avatar, Group, Segmented } from '../../src/ui/kit';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
 import { Icon } from '../../src/workspace/icon';
@@ -44,6 +48,8 @@ function StudentBilling({
   const [pauses, setPauses] = useState<Awaited<ReturnType<Store['listBillingPauses']>>>([]);
   const [statement, setStatement] = useState<Statement>();
   const [form, setForm] = useState<Form>();
+  // Back closes an open form before it leaves the student.
+  useHardwareBack(form ? () => setForm(undefined) : undefined);
   const [status, setStatus] = useState('');
   const [receiptId, setReceiptId] = useState('');
   const [error, setError] = useState('');
@@ -68,6 +74,8 @@ function StudentBilling({
             setPlans(savedPlans);
             setStatement(savedStatement);
             setPauses(savedPauses);
+            // Loading can issue invoices, so the list totals are read again.
+            onSaved();
           }
         })
         .catch((reason: unknown) => {
@@ -77,18 +85,18 @@ function StudentBilling({
       return () => {
         active = false;
       };
-    }, [load]),
+    }, [load, onSaved]),
   );
 
   async function refresh(message: string) {
     setForm(undefined);
     setStatus(message);
-    onSaved();
     try {
       const [savedPlans, savedStatement, savedPauses] = await load();
       setPlans(savedPlans);
       setStatement(savedStatement);
       setPauses(savedPauses);
+      onSaved();
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : 'Saved, but could not refresh this statement.',
@@ -103,6 +111,27 @@ function StudentBilling({
     events.flatMap((event) => (event.kind === 'reversal' ? [event.paymentId] : [])),
   );
   const blocked = !!storageIssue || !!form || !statement;
+  const open = [...(statement?.invoices ?? [])]
+    .filter((invoice) => invoice.balanceMinor > 0)
+    .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+  const next = open[0];
+  const owed = open.reduce((sum, invoice) => sum + invoice.balanceMinor, 0);
+  const badge = !statement
+    ? ''
+    : open.some((invoice) => invoice.dueStatus === 'overdue')
+      ? 'Overdue'
+      : open.some((invoice) => invoice.dueStatus === 'due')
+        ? 'Due today'
+        : open.length
+          ? 'Upcoming'
+          : statement.invoices.length
+            ? 'Paid'
+            : 'No invoice yet';
+  const late = badge === 'Overdue';
+  const start = (chosen: Form) => {
+    setStatus('');
+    setForm(chosen);
+  };
 
   return (
     <>
@@ -116,58 +145,120 @@ function StudentBilling({
           {status}
         </Text>
       )}
-      <Card title={student.fullName}>
-        <Text style={{ color: palette.text }}>
-          {activePlan
-            ? planNames[activePlan.kind] + ' · ' + taka(activePlan.amountMinor) + ' per cycle'
-            : 'No billing plan is active today.'}
-        </Text>
-        {futurePlans.map((item) => (
-          <Text key={item.versionId} style={{ color: palette.secondary }}>
-            From {item.startsOn}: {planNames[item.kind]} · {taka(item.amountMinor)}
-          </Text>
-        ))}
-        {pauses.map((pause) => (
-          <Text key={pause.id} style={{ color: palette.secondary }}>
-            Billing pause · {pause.startsOn} to {pause.endsOn} · {pause.reason}
-          </Text>
-        ))}
-        {statement && (
-          <Text style={{ color: palette.secondary }}>
-            Unallocated advance: {taka(statement.advanceMinor)}
-          </Text>
-        )}
-        <View className="flex-row flex-wrap gap-2">
-          {student.status !== 'archived' && (
-            <Choice
-              title={plans.length ? 'Add plan version' : 'Set up billing plan'}
-              disabled={blocked}
-              onPress={() => {
-                setStatus('');
-                setForm({ kind: 'plan' });
-              }}
-            />
+      {!form && (
+        <>
+          <View className="items-center gap-2">
+            <Avatar name={student.fullName} size={56} />
+            <Text className="text-lg font-bold" style={{ color: palette.text }}>
+              {student.fullName}
+            </Text>
+            <Text
+              selectable
+              className="text-4xl font-bold tracking-tight"
+              style={{ color: palette.text, fontVariant: ['tabular-nums'] }}
+            >
+              {statement ? taka(owed) : '—'}
+            </Text>
+            <Text className="text-xs" style={{ color: palette.secondary }}>
+              Outstanding on issued invoices
+            </Text>
+            {!!badge && (
+              <View
+                className="rounded-full px-3 py-1"
+                style={{ backgroundColor: (late ? palette.danger : palette.accent) + '26' }}
+              >
+                <Text
+                  className="text-xs font-bold"
+                  style={{ color: late ? palette.danger : palette.accent }}
+                >
+                  {badge}
+                </Text>
+              </View>
+            )}
+          </View>
+          {next && (
+            <>
+              <Group>
+                {[
+                  [
+                    'Billing period',
+                    readableDate(next.opensOn) + ' – ' + readableDate(next.closesOn),
+                  ],
+                  ['Due date', readableDate(next.dueOn)],
+                  ['This invoice', taka(next.balanceMinor)],
+                  ['Other unpaid', taka(owed - next.balanceMinor)],
+                  ['Total', taka(owed)],
+                ].map(([label, value], i) => (
+                  <View
+                    key={label}
+                    className="flex-row justify-between gap-3 px-4 py-3"
+                    style={{ borderTopWidth: i ? 1 : 0, borderTopColor: palette.border }}
+                  >
+                    <Text style={{ color: palette.secondary }}>{label}</Text>
+                    <Text
+                      className="min-w-0 flex-1 text-right font-medium"
+                      style={{ color: label === 'Total' ? palette.accent : palette.text }}
+                    >
+                      {value}
+                    </Text>
+                  </View>
+                ))}
+              </Group>
+              <MainButton
+                label="Collect payment"
+                disabled={blocked}
+                onPress={() => start({ kind: 'payment', invoice: next })}
+              />
+            </>
           )}
-          {student.status !== 'archived' && !!plans.length && (
-            <Choice
-              title="Add billing pause"
-              disabled={blocked}
-              onPress={() => {
-                setStatus('');
-                setForm({ kind: 'pause' });
-              }}
-            />
-          )}
-          <Choice
-            title="Record advance"
-            disabled={blocked}
-            onPress={() => {
-              setStatus('');
-              setForm({ kind: 'payment' });
-            }}
-          />
-        </View>
-      </Card>
+          <Card title="Billing plan">
+            <Text style={{ color: palette.text }}>
+              {activePlan
+                ? planNames[activePlan.kind] + ' · ' + taka(activePlan.amountMinor) + ' per cycle'
+                : 'No billing plan is active today.'}
+            </Text>
+            {futurePlans.map((item) => (
+              <Text key={item.versionId} style={{ color: palette.secondary }}>
+                From {readableDate(item.startsOn)}: {planNames[item.kind]} ·{' '}
+                {taka(item.amountMinor)}
+              </Text>
+            ))}
+            {pauses.map((pause) => (
+              <Text key={pause.id} style={{ color: palette.secondary }}>
+                Billing pause · {readableDate(pause.startsOn)} to {readableDate(pause.endsOn)} ·{' '}
+                {pause.reason}
+              </Text>
+            ))}
+            {statement && (
+              <Text style={{ color: palette.secondary }}>
+                Unallocated advance: {taka(statement.advanceMinor)}
+              </Text>
+            )}
+            <View className="flex-row flex-wrap gap-2">
+              {student.status !== 'archived' && (
+                <Choice
+                  title={plans.length ? 'Add plan version' : 'Set up billing plan'}
+                  selected={!!statement && !plans.length}
+                  disabled={blocked}
+                  onPress={() => start({ kind: 'plan' })}
+                />
+              )}
+              {student.status !== 'archived' && !!plans.length && (
+                <Choice
+                  title="Add billing pause"
+                  disabled={blocked}
+                  onPress={() => start({ kind: 'pause' })}
+                />
+              )}
+              <Choice
+                title="Record advance"
+                disabled={blocked}
+                onPress={() => start({ kind: 'payment' })}
+              />
+            </View>
+          </Card>
+        </>
+      )}
       {form && (
         <Card
           title={
@@ -245,176 +336,184 @@ function StudentBilling({
           )}
         </Card>
       )}
-      <Card title="Invoices">
-        {!statement ? (
-          <Text style={{ color: palette.secondary }}>
-            {error ? 'Statement unavailable.' : 'Loading invoices…'}
-          </Text>
-        ) : !statement.invoices.length ? (
-          <Text style={{ color: palette.secondary }}>
-            Invoices appear once a billing cycle is complete.
-          </Text>
-        ) : (
-          statement.invoices.map((invoice) => (
-            <View
-              key={invoice.key}
-              className="gap-2 border-t pt-3"
-              style={{ borderColor: palette.border }}
-            >
-              <Text className="font-semibold" style={{ color: palette.text }}>
-                {invoice.opensOn} to {invoice.closesOn}
+      {!form && (
+        <>
+          <Card title="Invoices">
+            {!statement ? (
+              <Text style={{ color: palette.secondary }}>
+                {error ? 'Statement unavailable.' : 'Loading invoices…'}
               </Text>
-              <Text
-                style={{
-                  color: invoice.dueStatus === 'overdue' ? palette.danger : palette.secondary,
-                }}
-              >
-                {invoice.paymentStatus === 'waived'
-                  ? 'Waived'
-                  : invoice.paymentStatus === 'paid'
-                    ? 'Paid'
-                    : invoice.paymentStatus === 'partial'
-                      ? 'Partially paid'
-                      : 'Unpaid'}{' '}
-                ·{' '}
-                {invoice.dueStatus === 'settled'
-                  ? 'Settled'
-                  : invoice.dueStatus === 'due'
-                    ? 'Due today'
-                    : invoice.dueStatus === 'overdue'
-                      ? 'Overdue'
-                      : 'Upcoming'}{' '}
-                · Due {invoice.dueOn}
+            ) : !statement.invoices.length ? (
+              <Text style={{ color: palette.secondary }}>
+                Invoices appear once a billing cycle is complete.
               </Text>
-              <Text style={{ color: palette.text }}>
-                {taka(invoice.balanceMinor)} remaining of {taka(invoice.totalMinor)}
-              </Text>
-              {!!invoice.adjustmentMinor && (
-                <Text style={{ color: palette.secondary }}>
-                  Original invoice: {taka(invoice.amountMinor)} ·{' '}
-                  {invoice.adjustmentMinor > 0 ? 'Added ' : 'Reduced by '}
-                  {taka(Math.abs(invoice.adjustmentMinor))}
-                </Text>
-              )}
-              <View className="flex-row flex-wrap gap-2">
-                {!!invoice.balanceMinor && (
-                  <Choice
-                    title="Record payment"
-                    label={'Record payment for ' + invoice.closesOn}
-                    selected
-                    disabled={blocked}
-                    onPress={() => {
-                      setStatus('');
-                      setForm({ kind: 'payment', invoice });
+            ) : (
+              statement.invoices.map((invoice) => (
+                <View
+                  key={invoice.key}
+                  className="gap-2 border-t pt-3"
+                  style={{ borderColor: palette.border }}
+                >
+                  <Text className="font-semibold" style={{ color: palette.text }}>
+                    {readableDate(invoice.opensOn)} – {readableDate(invoice.closesOn)}
+                  </Text>
+                  <Text
+                    style={{
+                      color: invoice.dueStatus === 'overdue' ? palette.danger : palette.secondary,
                     }}
-                  />
-                )}
-                {!!invoice.balanceMinor && !!statement.advanceMinor && (
-                  <Choice
-                    title="Apply advance"
-                    label={'Apply advance to invoice for ' + invoice.closesOn}
-                    disabled={blocked}
-                    onPress={() => {
-                      setStatus('');
-                      setForm({ kind: 'advance', invoice });
-                    }}
-                  />
-                )}
-                <Choice
-                  title="Adjust"
-                  label={'Adjust invoice for ' + invoice.closesOn}
-                  disabled={blocked}
-                  onPress={() => {
-                    setStatus('');
-                    setForm({ kind: 'adjustment', invoice });
-                  }}
-                />
-              </View>
-            </View>
-          ))
-        )}
-      </Card>
-      <Card title="Payment history">
-        {!!statement && (!!events.length || !!statement.invoices.length) && (
-          <Choice
-            title="Download this student's statement (CSV)"
-            onPress={() => {
-              const csv = studentBillingCsv(
-                { id: student.id, name: student.fullName },
-                statement.invoices,
-                statement.events,
-              );
-              void downloadLocalFile(
-                'TutorFlow-statement-' + today + '.csv',
-                '\uFEFF' + csv,
-                'text/csv;charset=utf-8',
-              ).catch(() => setStatus('Could not export this statement.'));
-            }}
-          />
-        )}
-        {!events.length && (
-          <Text style={{ color: palette.secondary }}>No payment records yet.</Text>
-        )}
-        {events.map((event) => (
-          <View
-            key={event.id}
-            className="gap-2 border-t pt-3"
-            style={{ borderColor: palette.border }}
-          >
-            <Text className="font-semibold" style={{ color: palette.text }}>
-              {event.on} ·{' '}
-              {event.kind === 'payment'
-                ? taka(event.amountMinor) + ' · ' + event.method
-                : event.kind === 'adjustment'
-                  ? adjustmentLabels[event.adjustmentType] + ' · ' + taka(event.amountMinor)
-                  : event.kind === 'advance-allocation'
-                    ? 'Advance applied · ' +
-                      taka(event.amountMinor) +
-                      (reversals.has(event.paymentId) ? ' · Source reversed' : '')
-                    : 'Reversal'}
-              {event.kind === 'payment' && reversals.has(event.id) ? ' · Reversed' : ''}
-            </Text>
-            {event.kind === 'advance-allocation' && (
-              <Text selectable style={{ color: palette.secondary }}>
-                From receipt TF-{event.paymentId}
-              </Text>
+                  >
+                    {invoice.paymentStatus === 'waived'
+                      ? 'Waived'
+                      : invoice.paymentStatus === 'paid'
+                        ? 'Paid'
+                        : invoice.paymentStatus === 'partial'
+                          ? 'Partially paid'
+                          : 'Unpaid'}{' '}
+                    ·{' '}
+                    {invoice.dueStatus === 'settled'
+                      ? 'Settled'
+                      : invoice.dueStatus === 'due'
+                        ? 'Due today'
+                        : invoice.dueStatus === 'overdue'
+                          ? 'Overdue'
+                          : 'Upcoming'}{' '}
+                    · Due {readableDate(invoice.dueOn)}
+                  </Text>
+                  <Text style={{ color: palette.text }}>
+                    {taka(invoice.balanceMinor)} remaining of {taka(invoice.totalMinor)}
+                  </Text>
+                  {!!invoice.adjustmentMinor && (
+                    <Text style={{ color: palette.secondary }}>
+                      Original invoice: {taka(invoice.amountMinor)} ·{' '}
+                      {invoice.adjustmentMinor > 0 ? 'Added ' : 'Reduced by '}
+                      {taka(Math.abs(invoice.adjustmentMinor))}
+                    </Text>
+                  )}
+                  <View className="flex-row flex-wrap gap-2">
+                    {!!invoice.balanceMinor && (
+                      <Choice
+                        title="Record payment"
+                        label={'Record payment for ' + invoice.closesOn}
+                        selected
+                        disabled={blocked}
+                        onPress={() => {
+                          setStatus('');
+                          setForm({ kind: 'payment', invoice });
+                        }}
+                      />
+                    )}
+                    {!!invoice.balanceMinor && !!statement.advanceMinor && (
+                      <Choice
+                        title="Apply advance"
+                        label={'Apply advance to invoice for ' + invoice.closesOn}
+                        disabled={blocked}
+                        onPress={() => {
+                          setStatus('');
+                          setForm({ kind: 'advance', invoice });
+                        }}
+                      />
+                    )}
+                    <Choice
+                      title="Adjust"
+                      label={'Adjust invoice for ' + invoice.closesOn}
+                      disabled={blocked}
+                      onPress={() => {
+                        setStatus('');
+                        setForm({ kind: 'adjustment', invoice });
+                      }}
+                    />
+                  </View>
+                </View>
+              ))
             )}
-            {(event.kind === 'reversal' || event.kind === 'adjustment') && (
-              <Text style={{ color: palette.secondary }}>{event.reason}</Text>
-            )}
-            {event.kind === 'payment' && !!event.note && (
-              <Text style={{ color: palette.secondary }}>{event.note}</Text>
-            )}
-            {event.kind === 'payment' && (
-              <>
-                <Choice
-                  title={receiptId === event.id ? 'Hide receipt' : 'View receipt for ' + event.on}
-                  selected={receiptId === event.id}
-                  onPress={() => setReceiptId((current) => (current === event.id ? '' : event.id))}
-                />
-                {receiptId === event.id && (
-                  <Receipt
-                    studentName={student.fullName}
-                    tutorName={profile.displayName}
-                    payment={event}
-                    events={events}
-                  />
-                )}
-              </>
-            )}
-            {event.kind === 'payment' && !reversals.has(event.id) && (
+          </Card>
+          <Card title="Payment history">
+            {!!statement && (!!events.length || !!statement.invoices.length) && (
               <Choice
-                title={'Reverse payment on ' + event.on}
-                disabled={blocked}
+                title="Download this student's statement (CSV)"
                 onPress={() => {
-                  setStatus('');
-                  setForm({ kind: 'reversal', paymentId: event.id });
+                  const csv = studentBillingCsv(
+                    { id: student.id, name: student.fullName },
+                    statement.invoices,
+                    statement.events,
+                  );
+                  void downloadLocalFile(
+                    'TutorFlow-statement-' + today + '.csv',
+                    '\uFEFF' + csv,
+                    'text/csv;charset=utf-8',
+                  ).catch(() => setStatus('Could not export this statement.'));
                 }}
               />
             )}
-          </View>
-        ))}
-      </Card>
+            {!events.length && (
+              <Text style={{ color: palette.secondary }}>No payment records yet.</Text>
+            )}
+            {events.map((event) => (
+              <View
+                key={event.id}
+                className="gap-2 border-t pt-3"
+                style={{ borderColor: palette.border }}
+              >
+                <Text className="font-semibold" style={{ color: palette.text }}>
+                  {readableDate(event.on)} ·{' '}
+                  {event.kind === 'payment'
+                    ? taka(event.amountMinor) + ' · ' + event.method
+                    : event.kind === 'adjustment'
+                      ? adjustmentLabels[event.adjustmentType] + ' · ' + taka(event.amountMinor)
+                      : event.kind === 'advance-allocation'
+                        ? 'Advance applied · ' +
+                          taka(event.amountMinor) +
+                          (reversals.has(event.paymentId) ? ' · Source reversed' : '')
+                        : 'Reversal'}
+                  {event.kind === 'payment' && reversals.has(event.id) ? ' · Reversed' : ''}
+                </Text>
+                {event.kind === 'advance-allocation' && (
+                  <Text selectable style={{ color: palette.secondary }}>
+                    From receipt TF-{event.paymentId}
+                  </Text>
+                )}
+                {(event.kind === 'reversal' || event.kind === 'adjustment') && (
+                  <Text style={{ color: palette.secondary }}>{event.reason}</Text>
+                )}
+                {event.kind === 'payment' && !!event.note && (
+                  <Text style={{ color: palette.secondary }}>{event.note}</Text>
+                )}
+                {event.kind === 'payment' && (
+                  <>
+                    <Choice
+                      title={receiptId === event.id ? 'Hide receipt' : 'View receipt'}
+                      label={'View receipt for ' + event.on}
+                      selected={receiptId === event.id}
+                      onPress={() =>
+                        setReceiptId((current) => (current === event.id ? '' : event.id))
+                      }
+                    />
+                    {receiptId === event.id && (
+                      <Receipt
+                        studentName={student.fullName}
+                        tutorName={profile.displayName}
+                        payment={event}
+                        events={events}
+                      />
+                    )}
+                  </>
+                )}
+                {event.kind === 'payment' && !reversals.has(event.id) && (
+                  <Choice
+                    title="Reverse payment"
+                    label={'Reverse payment on ' + event.on}
+                    disabled={blocked}
+                    onPress={() => {
+                      setStatus('');
+                      setForm({ kind: 'reversal', paymentId: event.id });
+                    }}
+                  />
+                )}
+              </View>
+            ))}
+          </Card>
+        </>
+      )}
     </>
   );
 }
@@ -434,12 +533,16 @@ export default function PaymentsScreen() {
   const [store, setStore] = useState<Store>();
   const [issue, setIssue] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const [fromStudent, setFromStudent] = useState(false);
   const { student: requested, filter: requestedFilter } = useLocalSearchParams<{
     student?: string;
     filter?: string;
   }>();
   useEffect(() => {
-    if (requested) setSelected(requested);
+    if (requested) {
+      setSelected(requested);
+      setFromStudent(true);
+    }
     if (requestedFilter === 'due') {
       setSelected('');
       setFilter('due');
@@ -482,6 +585,19 @@ export default function PaymentsScreen() {
       };
     }, [tutorId, today]),
   );
+  const reread = useCallback(() => {
+    if (!store) return;
+    void Promise.all([
+      store.readOutstandingBalances(today),
+      store.readMonthlyFinancialReport(today.slice(0, 7)),
+    ]).then(
+      ([due, report]) => {
+        setBalances(due);
+        setPaid(new Map(report.students.map((item) => [item.studentId, item.amountMinor])));
+      },
+      () => {},
+    );
+  }, [store, today]);
   const student = students.find((item) => item.id === selected);
   const byStudent = new Map(balances.map((row) => [row.studentId, row]));
   const dueCount = balances.filter((row) => !!(row.overdueMinor || row.dueMinor)).length;
@@ -495,8 +611,17 @@ export default function PaymentsScreen() {
   return (
     <WorkspacePage
       title={student ? 'Payment details' : 'Payments'}
-      onBack={student ? () => setSelected('') : undefined}
-      backLabel="Back to payments"
+      onBack={
+        student
+          ? () => {
+              setSelected('');
+              // Opened from a student: Back returns there, not to this list.
+              if (fromStudent) router.navigate('/workspace/students');
+              setFromStudent(false);
+            }
+          : undefined
+      }
+      backLabel="Back"
       transitionKey={student ? student.id : 'payments'}
     >
       {!!issue && (
@@ -505,68 +630,29 @@ export default function PaymentsScreen() {
         </Text>
       )}
       {student && store ? (
-        <>
-          <View
-            className="items-center gap-1 rounded-2xl p-5"
-            style={{ backgroundColor: palette.surface }}
-          >
-            <Text className="text-base font-bold" style={{ color: palette.text }}>
-              {student.fullName}
-            </Text>
-            <Text className="text-3xl font-bold tracking-tight" style={{ color: palette.text }}>
-              {taka(byStudent.get(student.id)?.totalMinor ?? 0)}
-            </Text>
-            <Text className="text-xs" style={{ color: palette.secondary }}>
-              Outstanding on issued invoices
-            </Text>
-          </View>
-          <StudentBilling
-            key={student.id}
-            student={student}
-            store={store}
-            storageIssue={issue}
-            onSaved={() => {
-              void Promise.all([
-                store.readOutstandingBalances(today),
-                store.readMonthlyFinancialReport(today.slice(0, 7)),
-              ]).then(
-                ([due, report]) => {
-                  setBalances(due);
-                  setPaid(
-                    new Map(report.students.map((item) => [item.studentId, item.amountMinor])),
-                  );
-                },
-                () => {},
-              );
-            }}
-          />
-        </>
+        <StudentBilling
+          key={student.id}
+          student={student}
+          store={store}
+          storageIssue={issue}
+          onSaved={reread}
+        />
       ) : (
         <>
-          <View className="flex-row gap-2">
-            {(['due', 'paid', 'all'] as const).map((mode) => (
-              <Pressable
-                key={mode}
-                accessibilityRole="button"
-                accessibilityState={{ selected: filter === mode }}
-                className="min-h-10 flex-1 items-center justify-center rounded-full"
-                style={{ backgroundColor: filter === mode ? palette.accent : palette.surface }}
-                onPress={() => setFilter(mode)}
-              >
-                <Text
-                  className="capitalize text-sm font-bold"
-                  style={{ color: filter === mode ? palette.background : palette.text }}
-                >
-                  {mode}
-                  {mode === 'due' ? ' (' + dueCount + ')' : ''}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+          <Segmented
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: 'due', label: 'Due (' + dueCount + ')' },
+              { value: 'paid', label: 'Paid' },
+              { value: 'all', label: 'All' },
+            ]}
+          />
           <View className="gap-1.5">
             {filtered.map((item) => {
               const amount =
                 filter === 'paid' ? paid.get(item.id) : byStudent.get(item.id)?.totalMinor;
+              const due = byStudent.get(item.id);
               return (
                 <Pressable
                   key={item.id}
@@ -576,20 +662,27 @@ export default function PaymentsScreen() {
                   className="min-h-16 flex-row items-center gap-2 rounded-xl px-3.5 py-2 active:opacity-75"
                   style={{ backgroundColor: palette.surface }}
                 >
-                  <Icon name="wallet" color={palette.accent} size={18} />
+                  <Avatar name={item.fullName} />
                   <View className="min-w-0 flex-1 gap-1">
                     <Text className="font-bold" style={{ color: palette.text }}>
                       {item.fullName}
                       {item.status === 'archived' ? ' (archived)' : ''}
                     </Text>
-                    <Text className="text-xs" style={{ color: palette.secondary }}>
+                    <Text
+                      className="text-xs"
+                      style={{ color: due?.overdueMinor ? palette.danger : palette.secondary }}
+                    >
                       {!loaded
                         ? 'Loading…'
                         : filter === 'paid'
                           ? 'Received this month'
-                          : amount
-                            ? 'Outstanding'
-                            : 'No issued balance'}
+                          : due?.overdueMinor
+                            ? 'Overdue'
+                            : due?.dueMinor
+                              ? 'Due today'
+                              : amount
+                                ? 'Outstanding'
+                                : 'No issued balance'}
                     </Text>
                   </View>
                   {amount !== undefined && (

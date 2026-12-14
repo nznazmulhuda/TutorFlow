@@ -106,8 +106,14 @@ export function MonthCalendar({
                 className="h-11 flex-1 items-center justify-center"
               >
                 <View
+                  // A fresh view per state: Android keeps a square background otherwise.
+                  key={active ? 'chosen' : 'plain'}
                   className="h-8 w-8 items-center justify-center rounded-full"
-                  style={{ backgroundColor: active ? palette.accent : 'transparent' }}
+                  // Set here too: Android can drop the class radius when the colour changes.
+                  style={{
+                    backgroundColor: active ? palette.accent : 'transparent',
+                    borderRadius: 16,
+                  }}
                 >
                   <Text
                     className="text-[13px] font-medium"

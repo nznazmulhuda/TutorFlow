@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Splash } from '../ui/splash';
 import { Icon } from '../workspace/icon';
 import { openAppAuth } from './session';
 import { fieldClass, MainButton, TextAction } from './auth-controls';
@@ -124,14 +125,16 @@ export function SignInScreen() {
           text: 'If this address is registered, a password reset link is on its way.',
         });
       } else if (mode === 'register') {
-        await auth.createAccount(email, password);
+        await auth.createAccount(email, password, remember);
       } else {
         await auth.signIn(email, password, remember);
       }
     });
   };
 
-  if (!loading && auth && user && verified) {
+  if (loading) return <Splash />;
+
+  if (auth && user && verified) {
     return <TutorProfileScreen key={user.uid} user={user} signOut={auth.signOut} />;
   }
 
@@ -161,12 +164,7 @@ export function SignInScreen() {
               ? 'Send a verification link to your account email, then come back here to continue.'
               : description}
           </Text>
-          {loading && (
-            <Text accessibilityLiveRegion="polite" className="text-flow-secondary">
-              Checking session…
-            </Text>
-          )}
-          {!loading && !auth && (
+          {!auth && (
             <View className="rounded-xl border border-flow-line bg-flow-raised px-4 py-4">
               <Text accessibilityRole="alert" className="text-base leading-6 text-flow-text">
                 Sign-in is unavailable in this preview. The Firebase test project is not connected
@@ -174,7 +172,7 @@ export function SignInScreen() {
               </Text>
             </View>
           )}
-          {!loading && auth && !user && (
+          {auth && !user && (
             <View className="gap-3">
               <Text className="text-sm font-semibold text-flow-text">Email address</Text>
               <TextInput
@@ -219,7 +217,7 @@ export function SignInScreen() {
                   </View>
                 </>
               )}
-              {mode === 'sign-in' && (
+              {mode !== 'reset' && (
                 <View className="flex-row flex-wrap items-center justify-between gap-x-4">
                   <Pressable
                     accessibilityRole="checkbox"
@@ -234,7 +232,7 @@ export function SignInScreen() {
                     />
                     <Text className="text-sm text-flow-secondary">Remember this device</Text>
                   </Pressable>
-                  {!busy && (
+                  {!busy && mode === 'sign-in' && (
                     <TextAction label="Forgot password?" onPress={() => switchMode('reset')} />
                   )}
                 </View>
@@ -252,7 +250,7 @@ export function SignInScreen() {
               )}
             </View>
           )}
-          {!loading && auth && user && (
+          {auth && user && (
             <View className="gap-3">
               {!verified && (
                 <>

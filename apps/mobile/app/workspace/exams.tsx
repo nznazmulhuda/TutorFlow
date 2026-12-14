@@ -5,7 +5,7 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
-import { DateField } from '../../src/ui/date-field';
+import { DateField, readableDate } from '../../src/ui/date-field';
 import { StudentPicker } from '../../src/ui/student-picker';
 import { useGoBack } from '../../src/ui/use-go-back';
 import { WorkspacePage } from '../../src/workspace/page';
@@ -230,7 +230,7 @@ export default function ExamsScreen() {
                 {row.title}
               </Text>
               <Text style={{ color: palette.secondary }}>
-                {row.subject} · {row.heldOn}
+                {row.subject} · {readableDate(row.heldOn)}
               </Text>
               <Text style={{ color: palette.text }}>
                 {row.result

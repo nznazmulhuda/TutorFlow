@@ -41,8 +41,8 @@ export function openAppAuth() {
       await setPersistence(auth, rememberOnDevice ? savedPersistence() : temporaryPersistence);
       await signInWithEmailAndPassword(auth, email.trim(), password);
     },
-    async createAccount(email: string, password: string) {
-      await setPersistence(auth, temporaryPersistence);
+    async createAccount(email: string, password: string, rememberOnDevice: boolean) {
+      await setPersistence(auth, rememberOnDevice ? savedPersistence() : temporaryPersistence);
       await createUserWithEmailAndPassword(auth, email.trim(), password);
       // Account creation and verification delivery are separate operations.
       // A delivery failure must not invite users to create the same account again.

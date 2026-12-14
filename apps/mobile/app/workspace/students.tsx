@@ -1,14 +1,18 @@
-import { studentCreate, type StudentCreate } from '@tutorflow/validation';
+import { createWallClock, studentCreate, type StudentCreate } from '@tutorflow/validation';
 import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { DateField } from '../../src/ui/date-field';
+import type { LocalSchedule } from '../../src/scheduling/store';
+import { ActionTile, Avatar, Group, NavRow, Segmented } from '../../src/ui/kit';
+import { formatClock } from '../../src/ui/time-input';
+import { DateField, readableDate } from '../../src/ui/date-field';
 import { useStudentSync } from '../../src/sync/use-student-sync';
 import { Choice, taka } from '../../src/billing/controls';
 import { Icon } from '../../src/workspace/icon';
 import { MainButton } from '../../src/auth/auth-controls';
 import { GuardianPanel } from '../../src/students/guardian-panel';
-import { openStudentStore, type LocalStudent } from '../../src/students/store';
+import { openStudentStore, type LocalGuardian, type LocalStudent } from '../../src/students/store';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
 import { WorkspacePage } from '../../src/workspace/page';
@@ -23,6 +27,7 @@ const fields = [
   { name: 'notes', label: 'Notes' },
 ] as const;
 
+const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 type Draft = Record<(typeof fields)[number]['name'] | 'fee', string>;
 type Store = Awaited<ReturnType<typeof openStudentStore>>;
 const empty: Draft = {
@@ -58,32 +63,8 @@ function amountInMinorUnits(value: string) {
   return Number(cents);
 }
 
-function Avatar({ name, color, large }: { name: string; color: string; large?: boolean }) {
-  const initials = name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join('')
-    .toUpperCase();
-  return (
-    <View
-      className={
-        large
-          ? 'h-[76px] w-[76px] items-center justify-center rounded-full'
-          : 'h-10 w-10 items-center justify-center rounded-full'
-      }
-      style={{ backgroundColor: color + '30' }}
-    >
-      <Text className={large ? 'text-[26px] font-bold' : 'font-bold'} style={{ color }}>
-        {initials}
-      </Text>
-    </View>
-  );
-}
-
 export default function StudentsScreen() {
-  const { tutorId, getIdToken } = useWorkspace();
+  const { tutorId, getIdToken, profile } = useWorkspace();
   const { palette } = useAppearance();
   const router = useRouter();
   const [shown, setShown] = useState(40);
@@ -100,6 +81,15 @@ export default function StudentsScreen() {
   const [error, setError] = useState<string>();
   const [storageIssue, setStorageIssue] = useState<string>();
   const [retry, setRetry] = useState(0);
+  const [tab, setTab] = useState<'overview' | 'schedule' | 'payments'>('overview');
+  const [more, setMore] = useState(false);
+  const [undo, setUndo] = useState<{ id: string; name: string }>();
+  const [related, setRelated] = useState<{
+    id: string;
+    guardians: LocalGuardian[];
+    classes: LocalSchedule[];
+    owedMinor: number | null;
+  }>();
   const refreshStudents = useCallback(async () => {
     if (store) setRows(await store.list());
   }, [store]);
@@ -136,6 +126,69 @@ export default function StudentsScreen() {
       unsubscribe?.();
     };
   }, [tutorId, retry]);
+
+  // Reloaded on focus, so a class or payment added elsewhere shows on return.
+  useFocusEffect(
+    useCallback(() => {
+      if (!store || !selectedId || guardianStudent) return;
+      let active = true;
+      const today = createWallClock(profile.timezone).dateAt(Date.now());
+      void Promise.all([
+        store.listGuardians(selectedId),
+        store.listSchedules(selectedId),
+        store.readOutstandingBalances(today).then(
+          (rows) => rows.find((row) => row.studentId === selectedId)?.totalMinor ?? 0,
+          () => null,
+        ),
+      ]).then(
+        ([guardians, classes, owedMinor]) => {
+          if (active) setRelated({ id: selectedId, guardians, classes, owedMinor });
+        },
+        () => {},
+      );
+      return () => {
+        active = false;
+      };
+    }, [store, selectedId, guardianStudent, profile.timezone]),
+  );
+  const info = related && related.id === selected?.id ? related : undefined;
+  const [subjectCount, setSubjectCount] = useState<Map<string, number>>(new Map());
+  useFocusEffect(
+    useCallback(() => {
+      if (!store) return;
+      let active = true;
+      void store.listSchedules().then(
+        (rules) => {
+          const titles = new Map<string, Set<string>>();
+          for (const rule of rules)
+            titles.set(rule.studentId, (titles.get(rule.studentId) ?? new Set()).add(rule.title));
+          if (active) setSubjectCount(new Map([...titles].map(([id, names]) => [id, names.size])));
+        },
+        () => {},
+      );
+      return () => {
+        active = false;
+      };
+    }, [store]),
+  );
+
+  function openStudent(id: string) {
+    setTab('overview');
+    setUndo(undefined);
+    setError(undefined);
+    setSelectedId(id);
+  }
+  function openForm(next: { id?: string; draft: Draft }) {
+    setError(undefined);
+    setUndo(undefined);
+    // Optional fields stay folded away until there is something in them.
+    setMore(
+      (['institution', 'address', 'enrollmentDate', 'notes'] as const).some(
+        (key) => next.draft[key],
+      ),
+    );
+    setForm(next);
+  }
 
   async function run(work: (database: Store) => Promise<void>) {
     if (!store || busy || storageIssue) return;
@@ -194,7 +247,7 @@ export default function StudentsScreen() {
 
   return (
     <WorkspacePage
-      title={form ? (form.id ? 'Edit student' : 'New student') : selected ? 'Student' : 'Students'}
+      title={form ? (form.id ? 'Edit student' : 'New student') : selected ? undefined : 'Students'}
       onBack={
         guardianStudent || form || selected
           ? () => {
@@ -208,6 +261,35 @@ export default function StudentsScreen() {
       backLabel={
         guardianStudent ? 'Back to student' : form ? 'Close student form' : 'Back to students'
       }
+      headerRight={
+        !form && !guardianStudent && selected && selected.status !== 'archived' ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={'Edit ' + selected.fullName}
+            disabled={busy || !!storageIssue}
+            onPress={() => openForm({ id: selected.id, draft: editDraft(selected) })}
+            className="h-11 w-11 items-center justify-center"
+          >
+            <Icon name="edit" color={palette.text} size={20} />
+          </Pressable>
+        ) : undefined
+      }
+      footer={
+        form ? (
+          <>
+            {error && (
+              <Text accessibilityRole="alert" style={{ color: palette.danger }}>
+                {error}
+              </Text>
+            )}
+            <MainButton
+              label={busy ? 'Saving…' : 'Save student'}
+              disabled={busy || !!storageIssue}
+              onPress={save}
+            />
+          </>
+        ) : undefined
+      }
       transitionKey={form ? 'form' : guardianStudent ? 'guardians' : selectedId || 'list'}
       floating={
         store &&
@@ -219,10 +301,7 @@ export default function StudentsScreen() {
             accessibilityRole="button"
             accessibilityLabel="Add student"
             disabled={!!storageIssue}
-            onPress={() => {
-              setError(undefined);
-              setForm({ draft: { ...empty } });
-            }}
+            onPress={() => openForm({ draft: { ...empty } })}
             className="h-14 w-14 items-center justify-center rounded-full active:opacity-75"
             style={{ backgroundColor: palette.accent }}
           >
@@ -231,7 +310,7 @@ export default function StudentsScreen() {
         )
       }
     >
-      {(syncStatus === 'syncing' || syncStatus === 'error') && (
+      {!form && !selected && (syncStatus === 'syncing' || syncStatus === 'error') && (
         <Text
           accessibilityLiveRegion="polite"
           style={{ color: palette.secondary }}
@@ -243,26 +322,6 @@ export default function StudentsScreen() {
         </Text>
       )}
 
-      {store && syncStatus !== 'disabled' && !form && !selected && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={syncStatus === 'syncing' || syncStatus === 'offline' || !!storageIssue}
-          onPress={() => triggerSync()}
-          className="min-h-11 justify-center self-end"
-        >
-          <Text
-            className="font-semibold"
-            style={{
-              color:
-                syncStatus === 'syncing' || syncStatus === 'offline'
-                  ? palette.secondary
-                  : palette.accent,
-            }}
-          >
-            Sync now
-          </Text>
-        </Pressable>
-      )}
       {storageIssue && (
         <View className="gap-3">
           <Text accessibilityRole="alert" style={{ color: palette.danger }}>
@@ -289,11 +348,11 @@ export default function StudentsScreen() {
         !guardianStudent &&
         (selected ? (
           <>
-            <View className="items-center gap-2 py-3">
-              <Avatar name={selected.fullName} color={palette.accent} large />
+            <View className="items-center gap-2 pb-1">
+              <Avatar name={selected.fullName} size={76} />
               <Text
                 accessibilityRole="header"
-                className="text-2xl font-bold"
+                className="text-center text-2xl font-bold"
                 style={{ color: palette.text }}
               >
                 {selected.fullName}
@@ -303,161 +362,233 @@ export default function StudentsScreen() {
               )}
             </View>
             <View className="flex-row gap-2">
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={'Guardians for ' + selected.fullName}
+              {(['Call', 'Message'] as const).map((action) => {
+                const phone = selected.phone ?? info?.guardians.find((item) => item.phone)?.phone;
+                return (
+                  <ActionTile
+                    key={action}
+                    icon={action === 'Call' ? 'phone' : 'message'}
+                    title={action}
+                    label={action + ' ' + selected.fullName}
+                    disabled={!phone}
+                    onPress={() =>
+                      void Linking.openURL(
+                        (action === 'Call' ? 'tel:' : 'sms:') + phone!.replace(/[^\d+]/g, ''),
+                      ).catch(() => setError('This device cannot open that action.'))
+                    }
+                  />
+                );
+              })}
+              <ActionTile
+                icon="students"
+                title="Guardians"
+                label={'Guardians for ' + selected.fullName}
                 disabled={busy}
                 onPress={() => {
                   setError(undefined);
                   setGuardianStudent(selected);
                 }}
-                className="min-h-14 flex-1 items-center justify-center gap-1 rounded-xl"
-                style={{ backgroundColor: palette.surface }}
-              >
-                <Icon name="students" color={palette.accent} size={17} />
-                <Text style={{ color: palette.accent }}>Guardians</Text>
-              </Pressable>
-              {selected.status !== 'archived' && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={'Edit ' + selected.fullName}
-                  disabled={busy || !!storageIssue}
-                  onPress={() => {
-                    setError(undefined);
-                    setForm({ id: selected.id, draft: editDraft(selected) });
-                  }}
-                  className="min-h-14 flex-1 items-center justify-center gap-1 rounded-xl"
-                  style={{ backgroundColor: palette.surface }}
-                >
-                  <Icon name="more" color={palette.accent} size={17} />
-                  <Text style={{ color: palette.accent }}>Edit</Text>
-                </Pressable>
-              )}
+              />
             </View>
-            {!!selected.phone && (
-              <View className="flex-row gap-2">
-                {(['Call', 'Message'] as const).map((action) => (
-                  <View key={action} className="flex-1">
-                    <Choice
-                      title={action}
-                      label={action + ' ' + selected.fullName}
+            <Segmented
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'overview', label: 'Overview' },
+                { value: 'schedule', label: 'Schedule' },
+                { value: 'payments', label: 'Payments' },
+              ]}
+            />
+            {tab === 'overview' && (
+              <>
+                <Group>
+                  {[
+                    ['Guardian', info?.guardians.map((item) => item.fullName).join(', ')],
+                    ['Phone', selected.phone],
+                    ['Subjects', [...new Set(info?.classes.map((rule) => rule.title))].join(', ')],
+                    [
+                      'Monthly fee',
+                      selected.monthlyFeeMinor === null ? null : taka(selected.monthlyFeeMinor),
+                    ],
+                    ['Institution', selected.institution],
+                    ['Address', selected.address],
+                    [
+                      'Start date',
+                      selected.enrollmentDate ? readableDate(selected.enrollmentDate) : null,
+                    ],
+                    ['Notes', selected.notes],
+                  ]
+                    .filter(
+                      ([label, value]) => value || label === 'Phone' || label === 'Monthly fee',
+                    )
+                    .map(([label, value], i) => (
+                      <View
+                        key={label}
+                        className="flex-row justify-between gap-3 px-4 py-3"
+                        style={{ borderTopWidth: i ? 1 : 0, borderTopColor: palette.border }}
+                      >
+                        <Text style={{ color: palette.secondary }}>{label}</Text>
+                        <Text
+                          selectable
+                          className="max-w-[67%] text-right font-medium"
+                          style={{ color: palette.text }}
+                        >
+                          {value || '—'}
+                        </Text>
+                      </View>
+                    ))}
+                </Group>
+                <Group>
+                  {(['homework', 'progress'] as const).map((screen) => (
+                    <NavRow
+                      key={screen}
+                      icon={screen === 'homework' ? 'check' : 'chart'}
+                      title={screen === 'homework' ? 'Homework' : 'Progress'}
+                      label={screen + ' for ' + selected.fullName}
                       onPress={() =>
-                        void Linking.openURL(
-                          (action === 'Call' ? 'tel:' : 'sms:') +
-                            selected.phone!.replace(/[^\d+]/g, ''),
-                        ).catch(() => setError('This device cannot open that action.'))
+                        router.navigate({
+                          pathname: `/workspace/${screen}`,
+                          params: { student: selected.id },
+                        })
                       }
                     />
+                  ))}
+                </Group>
+                {selected.status !== 'archived' && (
+                  <View className="gap-2">
+                    <Text className="text-xs font-semibold" style={{ color: palette.secondary }}>
+                      Student status
+                    </Text>
+                    <View
+                      accessibilityRole="radiogroup"
+                      accessibilityLabel="Student status"
+                      className="flex-row flex-wrap gap-2"
+                    >
+                      {(['active', 'paused', 'discontinued'] as const).map((status) => {
+                        const isChosen = selected.status === status;
+                        return (
+                          <Pressable
+                            key={status}
+                            accessibilityRole="radio"
+                            accessibilityLabel={status[0].toUpperCase() + status.slice(1)}
+                            aria-checked={isChosen}
+                            accessibilityState={{ checked: isChosen, disabled: busy }}
+                            disabled={busy || !!storageIssue}
+                            onPress={() =>
+                              void run((database) => database.setStatus(selected.id, status))
+                            }
+                            className="min-h-11 justify-center rounded-full border px-4"
+                            style={{
+                              borderColor: isChosen ? palette.accent : palette.border,
+                              backgroundColor: palette.surface,
+                            }}
+                          >
+                            <Text
+                              className="text-sm font-semibold capitalize"
+                              style={{ color: isChosen ? palette.accent : palette.text }}
+                            >
+                              {status}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    {selected.status !== 'active' && (
+                      <Text className="text-xs" style={{ color: palette.secondary }}>
+                        Home and reminders skip this student’s upcoming classes. Billing is not
+                        changed. Check this student in Payments.
+                      </Text>
+                    )}
                   </View>
-                ))}
-              </View>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    (selected.status === 'archived' ? 'Restore ' : 'Archive ') + selected.fullName
+                  }
+                  disabled={busy || !!storageIssue}
+                  className="min-h-11 justify-center self-start"
+                  onPress={() =>
+                    void run(async (database) => {
+                      const archive = selected.status !== 'archived';
+                      await database.setArchived(selected.id, archive);
+                      setUndo(archive ? { id: selected.id, name: selected.fullName } : undefined);
+                      setSelectedId('');
+                    })
+                  }
+                >
+                  <Text style={{ color: palette.secondary }}>
+                    {selected.status === 'archived' ? 'Restore student' : 'Archive student'}
+                  </Text>
+                </Pressable>
+              </>
             )}
-            <View className="flex-row gap-2">
-              {(['payments', 'homework', 'progress'] as const).map((screen) => (
-                <View key={screen} className="flex-1">
-                  <Choice
-                    title={screen[0].toUpperCase() + screen.slice(1)}
-                    label={screen + ' for ' + selected.fullName}
+            {tab === 'schedule' && (
+              <>
+                {info?.classes.length ? (
+                  <Group>
+                    {info.classes.map((rule) => (
+                      <NavRow
+                        key={rule.id}
+                        icon="calendar"
+                        title={rule.title}
+                        detail={
+                          rule.weekdays.map((day) => weekdayNames[day]).join(', ') +
+                          ' · ' +
+                          formatClock(rule.startTime) +
+                          ' · ' +
+                          rule.durationMinutes +
+                          ' min'
+                        }
+                        onPress={() => router.navigate('/workspace/schedule')}
+                      />
+                    ))}
+                  </Group>
+                ) : (
+                  <Text style={{ color: palette.secondary }}>
+                    {info ? 'No weekly class yet.' : 'Loading classes…'}
+                  </Text>
+                )}
+                {selected.status === 'active' && (
+                  <MainButton
+                    label="Add weekly class"
                     onPress={() =>
                       router.navigate({
-                        pathname: `/workspace/${screen}`,
-                        params: { student: selected.id },
+                        pathname: '/workspace/schedule',
+                        params: { compose: '1', student: selected.id },
                       })
                     }
                   />
-                </View>
-              ))}
-            </View>
-            {selected.status !== 'archived' && (
-              <View className="gap-2">
-                <View
-                  accessibilityRole="radiogroup"
-                  accessibilityLabel="Student status"
-                  className="flex-row flex-wrap gap-2"
-                >
-                  {(['active', 'paused', 'discontinued'] as const).map((status) => {
-                    const isChosen = selected.status === status;
-                    return (
-                      <Pressable
-                        key={status}
-                        accessibilityRole="radio"
-                        accessibilityLabel={status[0].toUpperCase() + status.slice(1)}
-                        aria-checked={isChosen}
-                        accessibilityState={{ checked: isChosen, disabled: busy }}
-                        disabled={busy || !!storageIssue}
-                        onPress={() =>
-                          void run((database) => database.setStatus(selected.id, status))
-                        }
-                        className="min-h-11 justify-center rounded-full border px-4"
-                        style={{
-                          borderColor: isChosen ? palette.accent : palette.border,
-                          backgroundColor: palette.surface,
-                        }}
-                      >
-                        <Text
-                          className="text-sm font-semibold capitalize"
-                          style={{ color: isChosen ? palette.accent : palette.text }}
-                        >
-                          {status}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                {selected.status !== 'active' && (
-                  <Text className="text-xs" style={{ color: palette.secondary }}>
-                    Home and reminders skip this student’s upcoming classes. Billing is not changed.
-                    Check this student in Payments.
-                  </Text>
                 )}
-              </View>
+              </>
             )}
-            <Text className="text-base font-bold" style={{ color: palette.accent }}>
-              Overview
-            </Text>
-            <View className="rounded-xl px-4" style={{ backgroundColor: palette.surface }}>
-              {[
-                ['Phone', selected.phone],
-                ['Institution', selected.institution],
-                [
-                  'Monthly fee',
-                  selected.monthlyFeeMinor === null ? null : taka(selected.monthlyFeeMinor),
-                ],
-                ['Notes', selected.notes],
-              ].map(([label, value], i) => (
+            {tab === 'payments' && (
+              <>
                 <View
-                  key={label}
-                  className="flex-row justify-between gap-3 py-3.5"
-                  style={{ borderTopWidth: i ? 1 : 0, borderTopColor: palette.border }}
+                  className="items-center gap-1 rounded-2xl p-5"
+                  style={{ backgroundColor: palette.surface }}
                 >
-                  <Text style={{ color: palette.secondary }}>{label}</Text>
                   <Text
-                    className="max-w-[67%] text-right font-medium"
+                    className="text-3xl font-bold tracking-tight"
                     style={{ color: palette.text }}
                   >
-                    {value || '—'}
+                    {info?.owedMinor == null ? '—' : taka(info.owedMinor)}
+                  </Text>
+                  <Text className="text-xs" style={{ color: palette.secondary }}>
+                    Outstanding on issued invoices
                   </Text>
                 </View>
-              ))}
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                (selected.status === 'archived' ? 'Restore ' : 'Archive ') + selected.fullName
-              }
-              disabled={busy || !!storageIssue}
-              className="min-h-11 justify-center self-start"
-              onPress={() =>
-                void run(async (database) => {
-                  await database.setArchived(selected.id, selected.status !== 'archived');
-                  setSelectedId('');
-                })
-              }
-            >
-              <Text style={{ color: palette.secondary }}>
-                {selected.status === 'archived' ? 'Restore student' : 'Archive student'}
-              </Text>
-            </Pressable>
+                <MainButton
+                  label="Open payment details"
+                  onPress={() =>
+                    router.navigate({
+                      pathname: '/workspace/payments',
+                      params: { student: selected.id },
+                    })
+                  }
+                />
+              </>
+            )}
           </>
         ) : (
           <>
@@ -507,6 +638,31 @@ export default function StudentsScreen() {
                 );
               })}
             </ScrollView>
+            {undo && (
+              <View
+                className="flex-row items-center justify-between rounded-xl px-4 py-1"
+                style={{ backgroundColor: palette.surface }}
+              >
+                <Text className="min-w-0 flex-1" style={{ color: palette.text }}>
+                  {undo.name} archived.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Undo archive"
+                  onPress={() =>
+                    void run(async (database) => {
+                      await database.setArchived(undo.id, false);
+                      setUndo(undefined);
+                    })
+                  }
+                  className="min-h-11 justify-center pl-3"
+                >
+                  <Text className="font-bold" style={{ color: palette.accent }}>
+                    Undo
+                  </Text>
+                </Pressable>
+              </View>
+            )}
             {matching.length === 0 && (
               <Text style={{ color: palette.secondary }}>
                 {search
@@ -517,26 +673,31 @@ export default function StudentsScreen() {
               </Text>
             )}
             <View className="gap-1.5">
-              {matching.slice(0, shown).map((row, index) => {
-                const hue = [palette.accent, '#6BC2D1', '#E9A8D0', '#EACA78'][index % 4];
+              {matching.slice(0, shown).map((row) => {
                 return (
                   <Pressable
                     key={row.id}
                     accessibilityRole="button"
                     accessibilityLabel={'Open ' + row.fullName}
-                    onPress={() => setSelectedId(row.id)}
-                    className="min-h-[64px] flex-row items-center gap-3 rounded-xl px-3 py-2.5"
-                    style={({ pressed }) => ({
-                      backgroundColor: pressed ? palette.accent + '25' : palette.surface,
-                    })}
+                    onPress={() => openStudent(row.id)}
+                    className="min-h-[64px] flex-row items-center gap-3 rounded-xl px-3 py-2.5 active:opacity-75"
+                    style={{ backgroundColor: palette.surface }}
                   >
-                    <Avatar name={row.fullName} color={hue} />
+                    <Avatar name={row.fullName} />
                     <View className="min-w-0 flex-1 gap-1">
                       <Text className="font-bold" style={{ color: palette.text }}>
                         {row.fullName}
                       </Text>
                       <Text className="text-xs" style={{ color: palette.secondary }}>
-                        {[row.grade, row.institution].filter(Boolean).join(' · ') || row.status}
+                        {[
+                          row.grade,
+                          subjectCount.get(row.id)
+                            ? subjectCount.get(row.id) +
+                              (subjectCount.get(row.id) === 1 ? ' subject' : ' subjects')
+                            : row.institution,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || row.status[0]!.toUpperCase() + row.status.slice(1)}
                       </Text>
                     </View>
                     <Icon name="chevron" size={16} color={palette.secondary} />
@@ -554,7 +715,19 @@ export default function StudentsScreen() {
         ))}
       {form && (
         <View className="gap-3">
-          {fields.map(({ name, label }) =>
+          {(
+            [
+              { name: 'fullName', label: 'Full name' },
+              { name: 'phone', label: 'Phone' },
+              { name: 'grade', label: 'Class or grade' },
+              { name: 'fee', label: 'Monthly fee (BDT)' },
+              ...(more
+                ? fields.filter((field) =>
+                    ['institution', 'address', 'enrollmentDate', 'notes'].includes(field.name),
+                  )
+                : []),
+            ] as ReadonlyArray<{ name: keyof Draft; label: string }>
+          ).map(({ name, label }) =>
             name === 'enrollmentDate' ? (
               <DateField
                 key={name}
@@ -570,8 +743,8 @@ export default function StudentsScreen() {
                 }
               />
             ) : (
-              <View key={name} className="gap-2">
-                <Text style={{ color: palette.text }} className="font-semibold">
+              <View key={name} className="gap-1.5">
+                <Text style={{ color: palette.secondary }} className="text-sm font-semibold">
                   {label}
                 </Text>
                 <TextInput
@@ -581,7 +754,9 @@ export default function StudentsScreen() {
                   value={form.draft[name]}
                   editable={!busy}
                   multiline={name === 'notes' || name === 'address'}
-                  keyboardType={name === 'phone' ? 'phone-pad' : 'default'}
+                  keyboardType={
+                    name === 'phone' ? 'phone-pad' : name === 'fee' ? 'decimal-pad' : 'default'
+                  }
                   autoCapitalize={name === 'fullName' ? 'words' : 'sentences'}
                   onChangeText={(value) =>
                     setForm(
@@ -593,39 +768,20 @@ export default function StudentsScreen() {
               </View>
             ),
           )}
-          <Text style={{ color: palette.text }} className="font-semibold">
-            Monthly fee (BDT)
-          </Text>
-          <TextInput
-            accessibilityLabel="Monthly fee (BDT)"
-            style={inputStyle}
-            className={inputClass}
-            value={form.draft.fee}
-            editable={!busy}
-            keyboardType="decimal-pad"
-            onChangeText={(fee) =>
-              setForm((previous) => previous && { ...previous, draft: { ...previous.draft, fee } })
-            }
-          />
-          <MainButton
-            label={busy ? 'Saving…' : 'Save student'}
-            disabled={busy || !!storageIssue}
-            onPress={save}
-          />
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={() => {
-              setForm(undefined);
-              setError(undefined);
-            }}
-            className="min-h-12 self-start justify-center"
-          >
-            <Text style={{ color: palette.accent }}>Cancel</Text>
-          </Pressable>
+          {!more && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setMore(true)}
+              className="min-h-11 justify-center self-start"
+            >
+              <Text className="font-semibold" style={{ color: palette.accent }}>
+                + More details (school, address, notes)
+              </Text>
+            </Pressable>
+          )}
         </View>
       )}
-      {error && (
+      {error && !form && (
         <Text accessibilityRole="alert" style={{ color: palette.danger }}>
           {error}
         </Text>

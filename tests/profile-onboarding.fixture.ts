@@ -147,7 +147,6 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   await page.getByRole('textbox', { name: 'Display name' }).fill('Fixture Tutor');
   await expect(page.getByRole('textbox', { name: 'Time zone' })).toHaveValue('Asia/Dhaka');
   await page.getByRole('button', { name: 'Save tutor profile' }).click();
-  await expect(page.getByText('Your tutor profile is ready.')).toBeVisible();
   expect(stored).toEqual({ displayName: 'Fixture Tutor', timezone: 'Asia/Dhaka', currency: 'BDT' });
 
   await page.goto('/');
@@ -155,7 +154,6 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   await expect(page.getByRole('heading', { name: 'Fixture Tutor' })).toBeVisible();
   expect(saves).toBe(1);
   expect(outbound).toEqual([]);
-  await page.getByRole('link', { name: 'Open workspace' }).click();
   await expect(page).toHaveURL(/\/workspace$/);
   await expect(page.getByRole('heading', { name: 'Fixture Tutor' })).toBeVisible();
 
@@ -392,7 +390,6 @@ test('verified tutor saves their profile and sees it again after reloading', asy
   await page.getByRole('textbox', { name: 'Email address' }).fill(otherEmail);
   await page.getByLabel('Password', { exact: true }).fill('fixture-only-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByRole('link', { name: 'Open workspace' }).click();
   await page.getByRole('tab', { name: 'Students' }).click();
   await expect(page.getByText('No students yet.')).toBeVisible();
   await expect(studentRow).toHaveCount(0);

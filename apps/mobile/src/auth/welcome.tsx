@@ -1,10 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Redirect } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import waves from '../../assets/ui/waves.png';
+import { Splash } from '../ui/splash';
 import { Icon, type IconName } from '../workspace/icon';
 import { MainButton } from './auth-controls';
 
@@ -52,31 +52,7 @@ export function NativeWelcome() {
     setSeen(true);
     void AsyncStorage.setItem(onboardingKey, '1').catch(() => {});
   };
-  if (seen === undefined)
-    return (
-      <View className="flex-1 items-center justify-center bg-flow-bg">
-        <Image
-          source={waves}
-          accessible={false}
-          resizeMode="stretch"
-          style={{ position: 'absolute', width: '100%', height: '36%', bottom: 0 }}
-        />
-        <Icon name="cap" size={92} color={accent} />
-        <Text
-          accessibilityRole="header"
-          className="mt-3 text-[38px] font-bold tracking-tight text-flow-text"
-        >
-          TutorFlow
-        </Text>
-        <Text className="mt-6 max-w-[248px] text-center text-sm leading-6 text-flow-secondary">
-          Manage your students, classes and payments, all in one place.
-        </Text>
-        <ActivityIndicator
-          color={accent}
-          style={{ position: 'absolute', bottom: insets.bottom + 44 }}
-        />
-      </View>
-    );
+  if (seen === undefined) return <Splash />;
   const slide = slides[index];
   return (
     <View

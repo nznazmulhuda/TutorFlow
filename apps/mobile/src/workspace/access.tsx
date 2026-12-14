@@ -75,21 +75,41 @@ export function useWorkspaceAccess(retry: number): Access {
         // Token refresh for the same account does not reopen the database.
         verifiedAccountId = user.uid;
         update({ state: 'loading' });
+        const ready = (profile: TutorProfile, offline: boolean): Access => ({
+          state: 'ready',
+          tutorId: user.uid,
+          profile,
+          offline,
+          getIdToken(refresh) {
+            checkAborted(request.signal);
+            return user.getIdToken(refresh);
+          },
+          async signOut() {
+            await setBackgroundSyncEnabled(user.uid, false).catch(() => {});
+            await session.signOut();
+            await clearLocalReminders(user.uid).catch(() => {});
+            await clearSavedProfile(session.projectId, user.uid).catch(() => {});
+          },
+        });
+        let saved: TutorProfile | null = null;
         void (async () => {
+          // A profile this phone already verified opens the app at once; the server
+          // check below then runs behind it.
+          saved = await getSavedProfile(session.projectId, user.uid).catch(() => null);
+          checkAborted(request.signal);
+          if (saved) update(ready(saved, false));
           let offline = await isDefinitelyOffline();
           checkAborted(request.signal);
-          let profile: TutorProfile | null;
-          try {
-            profile = offline
-              ? await getSavedProfile(session.projectId, user.uid)
-              : await client.load(request.signal);
-          } catch (error) {
-            if (!(error instanceof ProfileNetworkError)) throw error;
-            checkAborted(request.signal);
-            offline = true;
-            profile = await getSavedProfile(session.projectId, user.uid);
+          let profile = saved;
+          if (!offline) {
+            try {
+              profile = await client.load(request.signal);
+            } catch (error) {
+              if (!(error instanceof ProfileNetworkError)) throw error;
+              offline = true;
+            }
           }
-          if (request.signal.aborted) return;
+          checkAborted(request.signal);
           if (!profile) {
             if (!offline) void clearSavedProfile(session.projectId, user.uid).catch(() => {});
             update({ state: offline ? 'unavailable' : 'onboarding' });
@@ -98,31 +118,14 @@ export function useWorkspaceAccess(retry: number): Access {
           if (!offline)
             await saveVerifiedProfile(session.projectId, user.uid, profile).catch(() => {});
           if (request.signal.aborted) return;
-          update({
-            state: 'ready',
-            tutorId: user.uid,
-            profile,
-            offline,
-            getIdToken(refresh) {
-              checkAborted(request.signal);
-              return user.getIdToken(refresh);
-            },
-            async signOut() {
-              await setBackgroundSyncEnabled(user.uid, false).catch(() => {});
-              await session.signOut();
-              await clearLocalReminders(user.uid).catch(() => {});
-              await clearSavedProfile(session.projectId, user.uid).catch(() => {});
-            },
-          });
+          update(ready(profile, offline));
         })().catch((error: unknown) => {
           if (request.signal.aborted) return;
-          if (
-            error instanceof ProfileServiceError &&
-            (error.status === 401 || error.status === 403)
-          ) {
-            void clearSavedProfile(session.projectId, user.uid).catch(() => {});
-          }
-          if (!request.signal.aborted) update({ state: 'unavailable' });
+          const refused =
+            error instanceof ProfileServiceError && (error.status === 401 || error.status === 403);
+          if (refused) void clearSavedProfile(session.projectId, user.uid).catch(() => {});
+          // A server fault keeps the saved workspace open; a refused account does not.
+          if (refused || !saved) update({ state: 'unavailable' });
         });
       });
       return () => {

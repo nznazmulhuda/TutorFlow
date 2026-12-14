@@ -2,9 +2,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CryptoDigestAlgorithm, digestStringAsync } from 'expo-crypto';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppState, Pressable, Switch, Text, View } from 'react-native';
+import { AppState, Pressable, Text, View } from 'react-native';
 import { useWorkspace } from '../workspace/access';
 import { useAppearance } from '../workspace/appearance';
+import { ToggleRow } from '../ui/kit';
+import { Splash } from '../ui/splash';
 
 const LockContext = createContext<{
   enabled: boolean;
@@ -97,6 +99,8 @@ export function WorkspaceLock({ children }: { children: ReactNode }) {
     }
   }
 
+  if (enabled === undefined && !error) return <Splash />;
+
   if (enabled === undefined || locked)
     return (
       <View
@@ -108,7 +112,7 @@ export function WorkspaceLock({ children }: { children: ReactNode }) {
           className="text-2xl font-semibold"
           style={{ color: palette.text }}
         >
-          {enabled ? 'TutorFlow is locked' : 'Checking app lock…'}
+          TutorFlow is locked
         </Text>
         {error ? (
           <Text accessibilityRole="alert" style={{ color: palette.danger }}>
@@ -147,26 +151,14 @@ export function DeviceLockSettings() {
   const [error, setError] = useState('');
   if (!lock) return null;
   return (
-    <View
-      className="gap-2 rounded-xl border p-4"
-      style={{ borderColor: palette.border, backgroundColor: palette.surface }}
-    >
-      <Text
-        accessibilityRole="header"
-        className="text-lg font-semibold"
-        style={{ color: palette.text }}
-      >
-        App lock
-      </Text>
-      <Text style={{ color: palette.secondary }}>
-        Require device security after leaving the app. This locks the screen, not the stored
-        database.
-      </Text>
-      <Switch
-        accessibilityLabel="Require device security"
+    <View className="overflow-hidden rounded-2xl" style={{ backgroundColor: palette.surface }}>
+      <ToggleRow
+        title="App lock"
+        detail="Ask for your phone’s fingerprint or PIN when you come back."
+        label="Require device security"
         disabled={working}
         value={lock.enabled}
-        onValueChange={(value) => {
+        onChange={(value) => {
           setWorking(true);
           setError('');
           void lock
@@ -178,7 +170,7 @@ export function DeviceLockSettings() {
         }}
       />
       {error ? (
-        <Text accessibilityRole="alert" style={{ color: palette.danger }}>
+        <Text accessibilityRole="alert" className="px-4 pb-3" style={{ color: palette.danger }}>
           {error}
         </Text>
       ) : null}

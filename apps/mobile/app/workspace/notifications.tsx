@@ -1,7 +1,7 @@
 import type { ReminderPlan } from '@tutorflow/validation';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 import { ReminderSettings } from '../../src/reminders/settings';
 import { openStudentStore } from '../../src/students/store';
 import { useGoBack } from '../../src/ui/use-go-back';
@@ -16,6 +16,7 @@ export default function Notifications() {
   const goBack = useGoBack();
   const [items, setItems] = useState<ReminderPlan[]>();
   const [error, setError] = useState(false);
+  const [enabled, setEnabled] = useState(Platform.OS !== 'android');
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -35,18 +36,29 @@ export default function Notifications() {
   );
   const format = new Intl.DateTimeFormat('en', {
     timeZone: profile.timezone,
-    month: 'short',
-    day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
   });
+  const dayFormat = new Intl.DateTimeFormat('en', {
+    timeZone: profile.timezone,
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+  const today = dayFormat.format(Date.now());
+  const tomorrow = dayFormat.format(Date.now() + 86_400_000);
+  const dayName = (at: number) => {
+    const day = dayFormat.format(at);
+    return day === today ? 'Today' : day === tomorrow ? 'Tomorrow' : day;
+  };
   return (
     <WorkspacePage title="Notifications" onBack={goBack}>
-      <ReminderSettings />
-      <Text className="text-base font-bold" style={{ color: palette.text }}>
-        Upcoming reminders
-      </Text>
-      {error || !items?.length ? (
+      <ReminderSettings onEnabled={setEnabled} />
+      {!enabled ? (
+        <Text style={{ color: palette.secondary }}>
+          Turn reminders on to be told about classes and overdue fees.
+        </Text>
+      ) : error || !items?.length ? (
         <Text style={{ color: palette.secondary }}>
           {error
             ? 'Could not read reminder activity.'
@@ -55,28 +67,38 @@ export default function Notifications() {
               : 'Loading reminders…'}
         </Text>
       ) : (
-        items.map((item) => (
-          <View
-            key={item.key}
-            className="flex-row items-start gap-3 rounded-xl p-3"
-            style={{ backgroundColor: palette.surface }}
-          >
+        items.map((item, index) => (
+          <View key={item.key} className="gap-2">
+            {(index === 0 || dayName(items[index - 1]!.at) !== dayName(item.at)) && (
+              <Text
+                accessibilityRole="header"
+                className="text-sm font-bold"
+                style={{ color: palette.text }}
+              >
+                {dayName(item.at)}
+              </Text>
+            )}
             <View
-              className="h-10 w-10 items-center justify-center rounded-lg"
-              style={{ backgroundColor: palette.accent + '22' }}
+              className="flex-row items-start gap-3 rounded-xl p-3"
+              style={{ backgroundColor: palette.surface }}
             >
-              <Icon name="bell" color={palette.accent} size={19} />
-            </View>
-            <View className="min-w-0 flex-1 gap-1">
-              <Text className="font-bold" style={{ color: palette.text }}>
-                {item.title}
-              </Text>
-              <Text className="text-xs" style={{ color: palette.secondary }}>
-                {item.body}
-              </Text>
-              <Text className="text-xs" style={{ color: palette.accent }}>
-                {format.format(item.at)}
-              </Text>
+              <View
+                className="h-10 w-10 items-center justify-center rounded-lg"
+                style={{ backgroundColor: palette.accent + '22' }}
+              >
+                <Icon name="bell" color={palette.accent} size={19} />
+              </View>
+              <View className="min-w-0 flex-1 gap-1">
+                <Text className="font-bold" style={{ color: palette.text }}>
+                  {item.title.replace(/^TutorFlow: /, '')}
+                </Text>
+                <Text className="text-xs" style={{ color: palette.secondary }}>
+                  {item.body}
+                </Text>
+                <Text className="text-xs" style={{ color: palette.accent }}>
+                  {format.format(item.at)}
+                </Text>
+              </View>
             </View>
           </View>
         ))

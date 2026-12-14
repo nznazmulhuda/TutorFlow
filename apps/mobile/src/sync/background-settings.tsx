@@ -1,8 +1,9 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Switch, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useWorkspace } from '../workspace/access';
 import { useAppearance } from '../workspace/appearance';
+import { Toggle } from '../ui/kit';
 import {
   backgroundSyncSupported,
   getBackgroundSyncEnabled,
@@ -50,11 +51,11 @@ export function BackgroundSyncSettings() {
         Sync student and guardian records when Android allows it. Your schedules, academic records
         and finances remain local.
       </Text>
-      <Switch
-        accessibilityLabel="Background student sync"
+      <Toggle
+        label="Background student sync"
         value={enabled}
         disabled={busy}
-        onValueChange={(next) => {
+        onChange={(next) => {
           setBusy(true);
           setError('');
           void setBackgroundSyncEnabled(tutorId, next)

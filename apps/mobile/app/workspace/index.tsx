@@ -249,7 +249,7 @@ export default function WorkspaceHome() {
             </Pressable>
           </View>
           <Text className="text-xs" style={{ color: palette.secondary }}>
-            {dateLabel || timezone}
+            Let’s manage your tuition. · {dateLabel || timezone}
           </Text>
         </View>
       }

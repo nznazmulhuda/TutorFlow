@@ -1,4 +1,4 @@
-import { Link } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { openStudentStore } from '../../src/students/store';
@@ -6,25 +6,37 @@ import type { PendingChanges } from '../../src/sync/pending-changes';
 import { WorkspaceSyncSettings } from '../../src/sync/workspace-sync-settings';
 import { BackgroundSyncSettings } from '../../src/sync/background-settings';
 import { DeviceLockSettings } from '../../src/device/workspace-lock';
-import { ReminderSettings } from '../../src/reminders/settings';
 import { useWorkspace } from '../../src/workspace/access';
 import { appearanceChoices, useAppearance } from '../../src/workspace/appearance';
-import { Icon, type IconName } from '../../src/workspace/icon';
+import type { IconName } from '../../src/workspace/icon';
+import { Avatar, Group, NavRow } from '../../src/ui/kit';
 import { WorkspacePage } from '../../src/workspace/page';
 
-const tools = [
-  ['/workspace/notifications', 'Notifications', 'bell'],
-  ['/workspace/finance-report', 'Reports & analytics', 'chart'],
-  ['/workspace/expenses', 'Expenses', 'wallet'],
-  ['/workspace/progress', 'Student progress', 'students'],
-  ['/workspace/exams', 'Exams', 'calendar'],
-  ['/workspace/syllabus', 'Syllabus', 'cap'],
-  ['/workspace/homework', 'Homework', 'check'],
-] as const satisfies ReadonlyArray<readonly [string, string, IconName]>;
+type Tool = readonly [string, string, IconName];
+const groups: ReadonlyArray<readonly [string, ReadonlyArray<Tool>]> = [
+  [
+    'Teaching',
+    [
+      ['/workspace/homework', 'Homework', 'check'],
+      ['/workspace/exams', 'Exams', 'calendar'],
+      ['/workspace/syllabus', 'Syllabus', 'cap'],
+      ['/workspace/progress', 'Student progress', 'students'],
+    ],
+  ],
+  [
+    'Money',
+    [
+      ['/workspace/finance-report', 'Reports & analytics', 'chart'],
+      ['/workspace/expenses', 'Expenses', 'wallet'],
+    ],
+  ],
+  ['App', [['/workspace/notifications', 'Notifications & reminders', 'bell']]],
+];
 
 export default function WorkspaceMore() {
   const { profile, signOut, tutorId } = useWorkspace();
   const { appearance, choose, palette } = useAppearance();
+  const router = useRouter();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState<PendingChanges | 'checking'>();
@@ -68,15 +80,10 @@ export default function WorkspaceMore() {
   return (
     <WorkspacePage title="Settings">
       <View
-        className="flex-row items-center gap-3 rounded-xl p-3"
+        className="flex-row items-center gap-3 rounded-2xl p-4"
         style={{ backgroundColor: palette.surface }}
       >
-        <View
-          className="h-12 w-12 items-center justify-center rounded-full"
-          style={{ backgroundColor: palette.accent + '2A' }}
-        >
-          <Icon name="cap" color={palette.accent} />
-        </View>
+        <Avatar name={profile.displayName} size={48} />
         <View className="min-w-0 flex-1 gap-1">
           <Text className="text-base font-bold" style={{ color: palette.text }}>
             {profile.displayName}
@@ -86,25 +93,24 @@ export default function WorkspaceMore() {
           </Text>
         </View>
       </View>
-      <View className="gap-1.5">
-        {tools.map(([href, label, icon]) => (
-          <Link href={href} asChild key={href}>
-            <Pressable
-              accessibilityRole="link"
-              className="min-h-12 flex-row items-center gap-3 rounded-xl px-3 active:opacity-75"
-              style={{ backgroundColor: palette.surface }}
-            >
-              <Icon name={icon} color={palette.accent} size={19} />
-              <Text className="flex-1 font-medium" style={{ color: palette.text }}>
-                {label}
-              </Text>
-              <Icon name="chevron" color={palette.secondary} size={15} />
-            </Pressable>
-          </Link>
-        ))}
-      </View>
+      {groups.map(([heading, tools]) => (
+        <View key={heading} className="gap-1.5">
+          <Text className="px-1 text-xs font-semibold" style={{ color: palette.secondary }}>
+            {heading}
+          </Text>
+          <Group>
+            {tools.map(([href, label, icon]) => (
+              <NavRow
+                key={href}
+                icon={icon}
+                title={label}
+                onPress={() => router.navigate(href as never)}
+              />
+            ))}
+          </Group>
+        </View>
+      ))}
       <DeviceLockSettings />
-      <ReminderSettings />
       <WorkspaceSyncSettings />
       <BackgroundSyncSettings />
       <View className="gap-3">
