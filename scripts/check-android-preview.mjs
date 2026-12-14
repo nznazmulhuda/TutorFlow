@@ -60,16 +60,16 @@ export function validateAndroidPreviewConfig(env, { usb = false } = {}) {
       );
     }
   }
-  if (
-    env.EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED?.trim() &&
-    env.EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED?.trim() !== '0'
-  ) {
-    errors.push('Set EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED=0 for this preview.');
-  }
-  return { errors, origin: errors.length === 0 ? origin?.origin : undefined };
+  const flags = ['', 'ACADEMIC_', 'SCHEDULING_', 'BILLING_'].map(
+    (part) => env['EXPO_PUBLIC_TUTORFLOW_' + part + 'SYNC_ENABLED']?.trim() || '0',
+  );
+  const sync = flags.every((flag) => flag === '1');
+  if (!sync && flags.some((flag) => flag !== '0'))
+    errors.push('Set all four EXPO_PUBLIC_TUTORFLOW_*SYNC_ENABLED flags to 1, or all to 0.');
+  return { errors, sync, origin: errors.length === 0 ? origin?.origin : undefined };
 }
 
-export async function verifyDevApi(origin, request = fetch) {
+export async function verifyDevApi(origin, request = fetch, sync = false) {
   try {
     const response = await request(new URL('/api/v1/health', origin), {
       redirect: 'error',
@@ -78,7 +78,9 @@ export async function verifyDevApi(origin, request = fetch) {
     });
     if (!response.ok) return false;
     const body = await response.json();
-    return body?.status === 'ok' && body?.service === 'tutorflow-api';
+    return (
+      body?.status === 'ok' && body?.service === 'tutorflow-api' && (!sync || body.sync === true)
+    );
   } catch {
     return false;
   }
@@ -91,14 +93,18 @@ async function main(args) {
     return;
   }
   const usb = args.includes('--usb');
-  const { errors, origin } = validateAndroidPreviewConfig(process.env, { usb });
+  const { errors, origin, sync } = validateAndroidPreviewConfig(process.env, { usb });
   if (errors.length) {
     process.stderr.write(errors.join('\n') + '\n');
     process.exitCode = 1;
     return;
   }
-  if (!usb && !(await verifyDevApi(origin))) {
-    process.stderr.write('The configured HTTPS dev API failed its unauthenticated health check.\n');
+  if (!usb && !(await verifyDevApi(origin, fetch, sync))) {
+    process.stderr.write(
+      sync
+        ? 'The HTTPS dev API is unreachable or does not have every sync flag on.\n'
+        : 'The configured HTTPS dev API failed its unauthenticated health check.\n',
+    );
     process.exitCode = 1;
     return;
   }

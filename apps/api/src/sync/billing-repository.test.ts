@@ -255,6 +255,85 @@ test('class billing counts finalized completed schedule occurrences, not absent 
   expect((await repo.pull('owner', before)).changes[collection].created).toEqual([submitted]);
 });
 
+test('an issued class invoice survives an earlier class recorded later, but never bills a class twice', async () => {
+  const rule = {
+    title: 'Late entry',
+    weekdays: [2],
+    startTime: '09:00',
+    durationMinutes: 60,
+    travelBufferMinutes: 0,
+    startsOn: '2026-05-05',
+    endsOn: null,
+  };
+  const zone = 'Asia/Dhaka';
+  const slots = weeklyOccurrences(
+    { studentId: 's2', ...rule },
+    '2026-05-05',
+    '2026-05-19',
+    zone,
+  ).occurrences;
+  await scheduleRepo.push('owner', {
+    lastPulledAt: await cursor(),
+    changes: {
+      weekly_schedules: {
+        ...empty(),
+        created: [{ id: 'late', student_id: 's2', timezone: zone, rule: JSON.stringify(rule) }],
+      },
+      class_attendance: {
+        ...empty(),
+        created: slots.map((slot) => ({
+          id: 'late-' + slot.localDate,
+          occurrence_key: 'late:' + slot.localDate,
+          starts_at: slot.startsAt,
+          snapshot: JSON.stringify({
+            scheduleId: 'late',
+            studentId: 's2',
+            studentName: 'Classes',
+            title: rule.title,
+            timezone: zone,
+            localDate: slot.localDate,
+            startsAt: slot.startsAt,
+            endsAt: slot.endsAt,
+            recordedAt: slot.endsAt,
+            outcome: { status: 'completed', actualDurationMinutes: 60 },
+          }),
+        })),
+      },
+    },
+  });
+  const plan: BillingPlan = {
+    ...month,
+    kind: 'class-based',
+    startsOn: rule.startsOn,
+    versionId: 'pair',
+    enrollmentId: 'late-tuition',
+    classesPerCycle: 2,
+  };
+  // The phone issued this before the class of 5 May was recorded.
+  const known = slots
+    .slice(1)
+    .map((slot) => ({ id: 'late_' + slot.localDate, on: slot.localDate }));
+  const [invoice] = invoicesThrough('s2', [plan], [], known, '2026-07-31');
+  const before = await cursor();
+  await repo.push(
+    'owner',
+    batch(before, {
+      local_billing_plans: created(wire('pair-plan', 's2', plan)),
+      local_billing_invoices: created(wire('s2:' + invoice!.key, 's2', invoice)),
+    }),
+  );
+  const all = slots.map((slot) => ({ id: 'late_' + slot.localDate, on: slot.localDate }));
+  const [again] = invoicesThrough('s2', [plan], [], all, '2026-07-31');
+  await expect(
+    repo.push(
+      'owner',
+      batch(await cursor(), {
+        local_billing_invoices: created(wire('s2:' + again!.key, 's2', again)),
+      }),
+    ),
+  ).rejects.toThrow('BILLING_INVOICE_NOT_DERIVED');
+});
+
 const invoiceKey = 'monthly:calendar-month:2026-02-01';
 const ledgerRow = (id: string, input: object, studentId = 's1') =>
   wire('ledger:' + studentId + ':' + id, studentId, { id, studentId, on: '2026-03-01', ...input });

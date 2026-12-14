@@ -57,6 +57,13 @@
       "when": 1796825503278,
       "tag": "0007_billing_expenses",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797274766145,
+      "tag": "0008_workspace_sync",
+      "breakpoints": true
     }
   ]
 }

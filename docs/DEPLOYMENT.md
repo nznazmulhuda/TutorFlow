@@ -93,7 +93,7 @@ Develop on `dev`. The `main` branch is reserved for reviewed production releases
    branch and a verified matching Firebase test project. Capture migration
    status and confirm the target before approving any write.
 2. Check the migration journal, then apply only missing migrations through
-   `0007_billing_expenses` using the repository's Drizzle configuration.
+   `0008_workspace_sync` using the repository's Drizzle configuration.
    Do not run an ad-hoc schema push or apply the migration to production.
 3. Deploy the same API commit to an approved Preview with all sync flags off.
    Verify health, rejected anonymous auth, a verified test account, and
@@ -104,6 +104,9 @@ Develop on `dev`. The `main` branch is reserved for reviewed production releases
    scheduling. Match the corresponding
    `EXPO_PUBLIC_TUTORFLOW_*_SYNC_ENABLED` flags in the approved Android QA
    build, including base `EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED`.
+   Batches and the teacher profile follow the scheduling and billing flags.
+   `/api/v1/health` then returns `"sync": true`; it means all five sync
+   services are switched on, not that Neon or sign-in was checked.
 5. Run [Android acceptance](ANDROID_ACCEPTANCE.md) against that branch.
    On unexpected failures disable the Preview flags and keep all local
    data; do not wipe app storage, force-push or enable production flags.

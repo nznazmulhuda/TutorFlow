@@ -1,6 +1,10 @@
 import { appSchema, Database, Model, tableSchema } from '@nozbe/watermelondb';
 import { batchInput, type BatchInput, type TeachingTerms } from '@tutorflow/validation';
+import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
+import { hasUnsyncedChanges } from '@nozbe/watermelondb/sync';
 import { workspaceAdapter } from '../db/workspace-adapter';
+import { localAcademicSync } from '../sync/academic-store';
+import type { TeacherDetails } from '../workspace/teacher-details';
 
 export type LocalBatch = BatchInput & { id: string };
 /** One tuition of one student: in a batch, or alone on their own terms. */
@@ -33,8 +37,12 @@ class BatchRecord extends SnapshotRecord {
 class MemberRecord extends SnapshotRecord {
   static table = 'batch_members';
 }
+class TeacherRecord extends SnapshotRecord {
+  static table = 'teacher_details';
+}
+const teacherId = 'profile';
 
-// Batches stay on this device. The classes and billing plans they create sync like any other.
+// Batches, their members and the teacher's details share one sync checkpoint.
 export function createBatchStore(name: string, reportIssue: (message: string) => void) {
   let issue: string | undefined;
   const fail = (message: string) => {
@@ -45,8 +53,21 @@ export function createBatchStore(name: string, reportIssue: (message: string) =>
     adapter: workspaceAdapter({
       dbName: name + '-batches',
       schema: appSchema({
-        version: 1,
-        tables: [table(BatchRecord.table), table(MemberRecord.table)],
+        version: 2,
+        tables: [table(BatchRecord.table), table(MemberRecord.table), table(TeacherRecord.table)],
+      }),
+      migrations: schemaMigrations({
+        migrations: [
+          {
+            toVersion: 2,
+            steps: [
+              createTable({
+                name: TeacherRecord.table,
+                columns: [{ name: 'snapshot', type: 'string' }],
+              }),
+            ],
+          },
+        ],
       }),
       onSetUpError: () => fail('Batch storage could not open. Reload TutorFlow.'),
       onQuotaExceededError: () => fail('Browser storage is full. Recent batches may not be saved.'),
@@ -55,18 +76,40 @@ export function createBatchStore(name: string, reportIssue: (message: string) =>
         onversionchange: () => fail('Batch storage changed. Reload before editing.'),
       },
     }),
-    modelClasses: [BatchRecord, MemberRecord],
+    modelClasses: [BatchRecord, MemberRecord, TeacherRecord],
   });
   const batches = db.get<BatchRecord>(BatchRecord.table);
   const members = db.get<MemberRecord>(MemberRecord.table);
+  const teachers = db.get<TeacherRecord>(TeacherRecord.table);
+  const synchronize = localAcademicSync(db);
 
   async function list(): Promise<LocalBatch[]> {
     return (await batches.query().fetch())
       .map((row) => ({ ...batchInput.parse(row.read()), id: row.id }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
+  async function teacher() {
+    return (await teachers.query().fetch()).find((row) => row.id === teacherId);
+  }
   return {
     list,
+    synchronize,
+    hasPendingChanges: () => hasUnsyncedChanges({ database: db }),
+    async readTeacher() {
+      return (await teacher())?.read<TeacherDetails>();
+    },
+    async saveTeacher(details: TeacherDetails) {
+      await db.write(async () => {
+        if (issue) throw new Error(issue);
+        const saved = await teacher();
+        if (saved) await saved.update((draft) => draft.write(details));
+        else
+          await teachers.create((draft) => {
+            draft._raw.id = teacherId;
+            draft.write(details);
+          });
+      });
+    },
     async listMembers() {
       return (await members.query().fetch()).map((row) => {
         const saved = row.read<BatchMember>();

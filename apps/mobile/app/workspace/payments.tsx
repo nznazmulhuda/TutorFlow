@@ -14,6 +14,7 @@ import { openStudentStore, type LocalStudent } from '../../src/students/store';
 import { readableDate } from '../../src/ui/date-field';
 import { useHardwareBack } from '../../src/ui/use-hardware-back';
 import { Avatar, Group, Segmented } from '../../src/ui/kit';
+import { useRemoteRevision } from '../../src/sync/use-remote-revision';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
 import { Icon } from '../../src/workspace/icon';
@@ -557,6 +558,7 @@ export default function PaymentsScreen() {
   const [issue, setIssue] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [fromStudent, setFromStudent] = useState(false);
+  const remote = useRemoteRevision(tutorId);
   const { student: requested, filter: requestedFilter } = useLocalSearchParams<{
     student?: string;
     filter?: string;
@@ -606,7 +608,7 @@ export default function PaymentsScreen() {
         active = false;
         remove?.();
       };
-    }, [tutorId, today]),
+    }, [tutorId, today, remote]),
   );
   const reread = useCallback(() => {
     if (!store) return;

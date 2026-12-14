@@ -30,7 +30,7 @@ export default function TeacherProfileScreen() {
           onPress={() => {
             if (!draft.name?.trim()) return setMessage('Enter your name.');
             void saveDetails(draft).then(
-              () => setMessage('Profile saved on this device.'),
+              () => setMessage('Profile saved.'),
               () => setMessage('Could not save the profile.'),
             );
           }}

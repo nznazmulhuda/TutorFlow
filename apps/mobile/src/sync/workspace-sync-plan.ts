@@ -1,10 +1,19 @@
 import { checkAborted } from '../workspace/abort';
 import { SyncRequestError } from './transport';
 
-const domains = ['students', 'scheduling', 'billing', 'homework', 'syllabus', 'exams'] as const;
+const domains = [
+  'students',
+  'scheduling',
+  'batches',
+  'billing',
+  'homework',
+  'syllabus',
+  'exams',
+] as const;
 export type SyncDomain = (typeof domains)[number];
 const prerequisites: Partial<Record<SyncDomain, SyncDomain>> = {
   scheduling: 'students',
+  batches: 'scheduling',
   billing: 'scheduling',
   homework: 'students',
   syllabus: 'students',

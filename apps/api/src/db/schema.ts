@@ -268,3 +268,21 @@ export const billingExpenseSyncEntries = pgTable(
     uniqueIndex('billing_expense_reversed_once').on(row.tutorId, row.reversalOf),
   ],
 );
+
+/** Batches, batch members and the teacher's details: editable rows, one snapshot each. */
+export const workspaceSyncEntries = pgTable(
+  'workspace_sync_entries',
+  {
+    tutorId: tutorId(),
+    collection: text('collection').notNull(),
+    id: text('id').notNull(),
+    snapshot: jsonb('snapshot').notNull(),
+  },
+  (row) => [
+    primaryKey({ columns: [row.tutorId, row.collection, row.id] }),
+    check(
+      'workspace_sync_collection',
+      sql`${row.collection} in ('batches', 'batch_members', 'teacher_details')`,
+    ),
+  ],
+);

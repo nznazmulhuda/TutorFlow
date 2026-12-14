@@ -10,7 +10,7 @@ import {
 import { withWorkspaceLease } from '../db/workspace-lease';
 import { Database, Model, Q, appSchema, tableSchema } from '@nozbe/watermelondb';
 import { createTable, schemaMigrations } from '@nozbe/watermelondb/Schema/migrations';
-import { hasUnsyncedChanges } from '@nozbe/watermelondb/sync';
+import { hasUnsyncedChanges, type SyncTableChangeSet } from '@nozbe/watermelondb/sync';
 import { protectStudentSync, type StudentSyncConflict } from '../sync/student-conflicts';
 import { readPendingChanges } from '../sync/pending-changes';
 import type { SyncTransport } from '../sync/transport';
@@ -21,6 +21,7 @@ import { createHomeworkStore } from '../academics/homework-store';
 import { createBillingStore } from '../billing/store';
 import { workspaceAdapter } from '../db/workspace-adapter';
 import { createBatchStore, type BatchMember } from '../batches/store';
+import type { TeacherDetails } from '../workspace/teacher-details';
 import { randomUUID } from 'expo-crypto';
 import {
   batchInput,
@@ -341,7 +342,46 @@ function createStudentStore(name: string) {
     for (const callback of billingChanges) callback();
   }
 
+  // Screens reload when another device's records arrive.
+  const remoteChanges = new Set<() => void>();
+  function reportingRemote(transport: SyncTransport): SyncTransport {
+    return {
+      ...transport,
+      async pullChanges(args) {
+        const result = await transport.pullChanges(args);
+        if (
+          'changes' in result &&
+          Object.values(result.changes as Record<string, SyncTableChangeSet>).some(
+            (table) => table.created.length + table.updated.length + table.deleted.length > 0,
+          )
+        )
+          received = true;
+        return result;
+      },
+    };
+  }
+  let received = false;
+  function afterSync() {
+    if (!received) return;
+    received = false;
+    for (const callback of remoteChanges) callback();
+  }
+
   return {
+    onRemoteChange(callback: () => void) {
+      remoteChanges.add(callback);
+      return () => {
+        remoteChanges.delete(callback);
+      };
+    },
+    readTeacher() {
+      return batches().readTeacher();
+    },
+    async saveTeacher(details: TeacherDetails) {
+      ensureWritable();
+      await batches().saveTeacher(details);
+      notifyBillingChange();
+    },
     async pendingSyncStatus() {
       if (issue) return 'unknown' as const;
       const status = await readPendingChanges([
@@ -351,12 +391,13 @@ function createStudentStore(name: string) {
         () => homework().hasPendingChanges(),
         () => syllabus().hasPendingChanges(),
         () => exams().hasPendingChanges(),
+        () => batches().hasPendingChanges(),
       ]);
       return issue && status !== 'pending' ? ('unknown' as const) : status;
     },
     synchronize(transport: SyncTransport) {
       ensureWritable();
-      return studentSync.synchronize(transport);
+      return studentSync.synchronize(reportingRemote(transport)).then(afterSync);
     },
     listStudentSyncConflicts: studentSync.list,
     observeStudentSyncConflicts: studentSync.observe,
@@ -376,7 +417,11 @@ function createStudentStore(name: string) {
     },
     synchronizeScheduleRecords(transport: SyncTransport) {
       ensureWritable();
-      return schedules().synchronize(transport);
+      return schedules().synchronize(reportingRemote(transport)).then(afterSync);
+    },
+    synchronizeBatchRecords(transport: SyncTransport) {
+      ensureWritable();
+      return batches().synchronize(reportingRemote(transport)).then(afterSync);
     },
     onBillingChange(callback: () => void) {
       billingChanges.add(callback);
@@ -389,24 +434,27 @@ function createStudentStore(name: string) {
     async synchronizeBilling(
       parent: SyncTransport,
       scheduling: SyncTransport,
+      batch: SyncTransport,
       child: SyncTransport,
     ) {
       await this.synchronizeScheduling(parent, scheduling);
+      // A stopped tuition must be known before this device issues invoices from its plans.
+      await this.synchronizeBatchRecords(batch);
       await this.synchronizeBillingRecords(child);
     },
     synchronizeBillingRecords(transport: SyncTransport) {
       ensureWritable();
-      return billing().synchronize(transport);
+      return billing().synchronize(reportingRemote(transport)).then(afterSync);
     },
     synchronizeAcademicRecords(collection: AcademicCollection, transport: SyncTransport) {
       ensureWritable();
       switch (collection) {
         case 'local_homework':
-          return homework().synchronize(transport);
+          return homework().synchronize(reportingRemote(transport)).then(afterSync);
         case 'local_syllabus':
-          return syllabus().synchronize(transport);
+          return syllabus().synchronize(reportingRemote(transport)).then(afterSync);
         case 'local_exams':
-          return exams().synchronize(transport);
+          return exams().synchronize(reportingRemote(transport)).then(afterSync);
       }
     },
     onAcademicChange(callback: () => void) {
@@ -722,7 +770,9 @@ function createStudentStore(name: string) {
             throw new Error('This time overlaps the batch ' + other.name + '.');
         }
       }
-      return batches().create(id, batch);
+      const created = await batches().create(id, batch);
+      notifyBillingChange();
+      return created;
     },
     listTuitions: tuitions,
     /** Counted classes of each tuition that promises a number per month. */
@@ -745,6 +795,7 @@ function createStudentStore(name: string) {
       await this.addBillingPlan(studentId, prepared.plan);
       if (prepared.schedule) await this.createSchedule(prepared.schedule, timezone);
       await batches().addMember(prepared.member);
+      notifyBillingChange();
       await this.refreshFee(studentId, prepared.plan.startsOn);
     },
     /** Shows the sum of the monthly fees the student currently pays. */
@@ -839,6 +890,7 @@ function createStudentStore(name: string) {
         ...(item.batchId ? {} : { terms }),
       });
       await this.refreshFee(item.studentId, item.joinedOn);
+      notifyBillingChange();
     },
     /** New fee or class time for a batch, applied to every current member from a date. */
     async updateBatch(batchId: string, values: TeachingTerms, from: string, timezone: string) {
@@ -891,6 +943,7 @@ function createStudentStore(name: string) {
         }
         await this.refreshFee(item.studentId, item.joinedOn);
       }
+      notifyBillingChange();
     },
     async list() {
       const found = await records.query(Q.sortBy('full_name', Q.asc)).fetch();

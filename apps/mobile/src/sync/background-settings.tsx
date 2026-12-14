@@ -48,8 +48,8 @@ export function BackgroundSyncSettings() {
         Background student sync
       </Text>
       <Text style={{ color: palette.secondary }}>
-        Sync student and guardian records when Android allows it. Your schedules, academic records
-        and finances remain local.
+        Sync student and guardian records when Android allows it. Other records are not included in
+        background sync.
       </Text>
       <Toggle
         label="Background student sync"

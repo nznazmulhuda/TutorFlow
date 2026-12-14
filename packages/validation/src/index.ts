@@ -72,3 +72,4 @@ export * from './academic-sync.ts';
 export * from './scheduling-sync.ts';
 export * from './billing-sync.ts';
 export * from './atomic-sync-limits.ts';
+export * from './workspace-sync.ts';

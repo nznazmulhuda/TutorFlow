@@ -119,9 +119,7 @@ export default function SyllabusScreen() {
 
   return (
     <WorkspacePage title="Syllabus" onBack={goBack}>
-      <Text style={{ color: palette.secondary }}>
-        Track topics and progress per student. Changes stay on this device.
-      </Text>
+      <Text style={{ color: palette.secondary }}>Track topics and progress per student.</Text>
       <StudentPicker
         students={students ?? []}
         selected={selected}

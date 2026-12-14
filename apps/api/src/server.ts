@@ -4,6 +4,7 @@ import { firebaseTokenVerifier, openCloudDatabase, openCloudSync } from './cloud
 import { createAcademicSyncRepository } from './sync/academic-repository.ts';
 import { createWeeklyScheduleSyncRepository } from './sync/weekly-schedule-repository.ts';
 import { createBillingSyncRepository } from './sync/billing-repository.ts';
+import { createWorkspaceSyncRepository } from './sync/workspace-repository.ts';
 import { createSyncRepository } from './sync/repository.ts';
 import { tutorProfileRepository } from './db/profile.ts';
 
@@ -16,6 +17,10 @@ const sync =
   projectId && databaseUrl && process.env.TUTORFLOW_ENABLE_SYNC === '1'
     ? openCloudSync(databaseUrl)
     : undefined;
+// Batches decide how classes and fees are made, so they travel with billing.
+const billingEnabled =
+  process.env.TUTORFLOW_ENABLE_SCHEDULING_SYNC === '1' &&
+  process.env.TUTORFLOW_ENABLE_BILLING_SYNC === '1';
 const server = createServer({
   sync: sync ? createSyncRepository(sync) : undefined,
   academicSync:
@@ -26,12 +31,8 @@ const server = createServer({
     sync && process.env.TUTORFLOW_ENABLE_SCHEDULING_SYNC === '1'
       ? createWeeklyScheduleSyncRepository(sync)
       : undefined,
-  billingSync:
-    sync &&
-    process.env.TUTORFLOW_ENABLE_SCHEDULING_SYNC === '1' &&
-    process.env.TUTORFLOW_ENABLE_BILLING_SYNC === '1'
-      ? createBillingSyncRepository(sync)
-      : undefined,
+  billingSync: sync && billingEnabled ? createBillingSyncRepository(sync) : undefined,
+  workspaceSync: sync && billingEnabled ? createWorkspaceSyncRepository(sync) : undefined,
   browserOrigin: process.env.BROWSER_ORIGIN,
   profiles: db ? tutorProfileRepository((query) => db.execute(query)) : undefined,
   verifyIdToken: projectId

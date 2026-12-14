@@ -6,6 +6,7 @@ import { useAppearance } from '../workspace/appearance';
 import { StudentConflictSettings } from './student-conflict-settings';
 import { createAcademicTransport } from './academic-transport';
 import { createBillingTransport } from './billing-transport';
+import { createWorkspaceTransport } from './workspace-transport';
 import { observeConnectivity } from './connectivity';
 import { createSchedulingTransport } from './scheduling-transport';
 import { createSyncTransport } from './transport';
@@ -21,6 +22,7 @@ import { runWorkspaceSync, type SyncDomain, type WorkspaceSyncResult } from './w
 const labels: Record<SyncDomain, string> = {
   students: 'Students and guardians',
   scheduling: 'Schedule and attendance',
+  batches: 'Batches and teacher profile',
   billing: 'Billing and expenses',
   homework: 'Homework',
   syllabus: 'Syllabus',
@@ -82,6 +84,10 @@ export function WorkspaceSyncSettings() {
         students: () => store.synchronize(parent),
       };
       if (scheduling) commands.scheduling = () => store.synchronizeScheduleRecords(scheduling);
+      const batches = billingEnabled
+        ? createWorkspaceTransport(origin, getIdToken, controller.signal)
+        : null;
+      if (batches) commands.batches = () => store.synchronizeBatchRecords(batches);
       if (billing) commands.billing = () => store.synchronizeBillingRecords(billing);
       if (academicEnabled) {
         for (const [domain, table] of [

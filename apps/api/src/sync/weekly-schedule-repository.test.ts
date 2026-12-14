@@ -68,38 +68,15 @@ test('retry does not advance cursor; pull returns once and tenant scope hides ru
   expect((await repo.pull('b', 0)).changes.weekly_schedules.created).toEqual([]);
 });
 
-test('weekly rules account for overnight travel, date windows and exact boundaries', async () => {
-  const before = await repo.pull('a', 0);
-  const saturday = create('overnight-past', { endsOn: '2026-12-12' });
-  const sunday = { weekdays: [0], startTime: '00:05', startsOn: '2026-12-13' };
-  await expect(
-    repo.push('a', changes(before.timestamp, [create('overnight', sunday)])),
-  ).rejects.toThrow('SCHEDULE_OVERLAP');
-  await expect(repo.push('a', changes(before.timestamp, [saturday]))).rejects.toThrow(
-    'SCHEDULE_OVERLAP',
-  );
-  await repo.push(
-    'a',
-    changes(
-      before.timestamp,
-      [
-        create('boundary', { ...sunday, startTime: '00:15' }),
-        create('past window', { ...sunday, startsOn: '2026-12-06', endsOn: '2026-12-06' }),
-      ].map((item) => ({ ...item, id: item.id.replace(' ', '-') })),
-    ),
-  );
-});
-
-test('concurrent overlapping proposals: only one commits; immutable parents cannot be rewritten', async () => {
+test('overlapping classes from two devices are both kept; immutable parents cannot be rewritten', async () => {
   const { timestamp } = await repo.pull('a', 0);
   const monday = { weekdays: [1], startTime: '12:00' };
-  const results = await Promise.allSettled([
+  await Promise.all([
     repo.push('a', changes(timestamp, [create('concurrent-a', monday)])),
     repo.push('a', changes(timestamp, [create('concurrent-b', monday)])),
   ]);
-  expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
   const current = await repo.pull('a', timestamp);
-  expect(current.changes.weekly_schedules.created).toHaveLength(1);
+  expect(current.changes.weekly_schedules.created).toHaveLength(2);
   await expect(
     repo.push('a', changes(current.timestamp, [], [create('weekly-main', { title: 'Rewrite' })])),
   ).rejects.toThrow('SCHEDULE_RULE_IMMUTABLE');
@@ -236,18 +213,53 @@ test('schedule, move and final attendance use one revision; retries and tenant p
   ).rejects.toThrow('ATTENDANCE_ALREADY_FINALIZED');
 });
 
-test('a weekly rule cannot later occupy an active makeup slot, even from a second device', async () => {
-  const { timestamp } = await repo.pull('a', 0);
-  const overlap = create('makeup-collision', {
-    weekdays: [5],
-    startTime: '10:20',
-    startsOn: '2025-01-03',
-    endsOn: '2025-01-03',
+test('a class can use the slot of a moved class, and a stopped routine keeps its history', async () => {
+  const first = (await repo.pull('a', 0)).timestamp;
+  const base = {
+    weekdays: [3],
+    startTime: '06:00',
+    startsOn: '2025-02-05',
+    travelBufferMinutes: 0,
+  };
+  const stopped = create('stopped', { ...base, endsOn: '2025-02-05' });
+  const rule = parseWeeklyScheduleRow(stopped)!.rule;
+  const day = '2025-02-12';
+  const slot = weeklyOccurrences({ ...rule, endsOn: null }, day, day, 'Asia/Dhaka').occurrences[0]!;
+  const { attendance, snapshot } = occurrenceFixtures();
+  const late = {
+    ...attendance,
+    id: 'after-stop',
+    occurrence_key: 'stopped:' + day,
+    starts_at: slot.startsAt,
+    snapshot: JSON.stringify({
+      ...snapshot,
+      scheduleId: 'stopped',
+      originalLocalDate: undefined,
+      title: rule.title,
+      localDate: day,
+      startsAt: slot.startsAt,
+      endsAt: slot.endsAt,
+      recordedAt: slot.endsAt,
+    }),
+  };
+  await repo.push('a', {
+    lastPulledAt: first,
+    changes: {
+      weekly_schedules: changes(first, [
+        stopped,
+        create('makeup-slot', {
+          weekdays: [5],
+          startTime: '10:20',
+          startsOn: '2025-01-03',
+          endsOn: '2025-01-03',
+        }),
+      ]).changes.weekly_schedules,
+      class_attendance: { created: [late], updated: [], deleted: [] },
+    },
   });
-  await expect(repo.push('a', changes(timestamp, [overlap]))).rejects.toThrow(
-    'REPLACEMENT_OVERLAP',
-  );
-  expect((await repo.pull('a', timestamp)).timestamp).toBe(timestamp);
+  const saved = (await repo.pull('a', first)).changes;
+  expect(saved.weekly_schedules.created).toHaveLength(2);
+  expect(saved.class_attendance.created).toHaveLength(1);
 });
 
 test('finalizing the original occurrence prevents a later device from moving it', async () => {

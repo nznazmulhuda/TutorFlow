@@ -181,7 +181,10 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
             remember(impacted.get(student)!, clean);
           }
         }
-        const sessions = new Map<string, Array<{ id: string; on: string }>>();
+        const sessions = new Map<
+          string,
+          Array<{ id: string; on: string; enrollmentId?: string }>
+        >();
         // Process plan, pause, invoice and ledger dependencies before the independent expense stream.
         for (const entry of orderedBatch(batch.rows)) {
           const { wire, collection } = entry;
@@ -256,11 +259,21 @@ export function createBillingSyncRepository(connection: SyncConnection, now = Da
               );
             }
             try {
+              const plan = book.plans.find((item) => item.versionId === candidate.versionId);
+              const chosen = new Set(candidate.sessionIds);
               const issued = invoicesThrough(
                 wire.student_id,
                 book.plans,
                 book.invoices,
-                sessions.get(wire.student_id)!,
+                // An invoice keeps the classes it was issued for, even when an earlier class
+                // is recorded afterwards. Each one must still be a saved, unbilled class.
+                sessions
+                  .get(wire.student_id)!
+                  .filter((row) => chosen.has(row.id))
+                  .map((row) => ({
+                    ...row,
+                    enrollmentId: row.enrollmentId ?? plan?.enrollmentId,
+                  })),
                 candidate.closesOn,
                 book.pauses,
               ).find((invoice) => invoice.key === candidate.key);

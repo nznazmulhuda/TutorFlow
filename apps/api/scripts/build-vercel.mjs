@@ -27,6 +27,8 @@ await save(new URL('.vc-config.json', endpoint), {
   runtime: 'nodejs24.x',
   handler: 'index.mjs',
   launcherType: 'Nodejs',
+  // A first sync can carry months of offline records.
+  maxDuration: 60,
 });
 await save(new URL('config.json', output), {
   version: 3,

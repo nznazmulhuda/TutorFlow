@@ -10,6 +10,7 @@ import { registerSync } from './routes/sync.ts';
 import { registerTutorProfile } from './routes/tutor-profile.ts';
 
 import { registerBillingSync, type BillingRepository } from './routes/billing-sync.ts';
+import { registerWorkspaceSync, type WorkspaceRepository } from './routes/workspace-sync.ts';
 
 export type VerifyIdToken = (token: string) => Promise<{ uid: string; emailVerified?: boolean }>;
 
@@ -35,6 +36,7 @@ export function createServer({
   academicSync,
   schedulingSync,
   billingSync,
+  workspaceSync,
 }: {
   verifyIdToken?: VerifyIdToken;
   profiles?: TutorProfileRepository;
@@ -43,10 +45,16 @@ export function createServer({
   academicSync?: AcademicSyncRepository;
   schedulingSync?: SchedulingRepository;
   billingSync?: BillingRepository;
+  workspaceSync?: WorkspaceRepository;
 } = {}) {
   const server = Fastify({ logger: false, bodyLimit: 64 * 1024 });
 
-  server.get('/api/v1/health', async () => ({ status: 'ok', service: 'tutorflow-api' }));
+  server.get('/api/v1/health', async () => ({
+    status: 'ok',
+    service: 'tutorflow-api',
+    // Lets a build check that the server accepts every record type before it turns sync on.
+    sync: !!(sync && academicSync && schedulingSync && billingSync && workspaceSync),
+  }));
 
   async function authenticate(request: FastifyRequest, reply: FastifyReply) {
     reply.header('Cache-Control', 'no-store');
@@ -86,6 +94,7 @@ export function createServer({
   registerAcademicSync(server, authenticate, academicSync, origin);
   registerSchedulingSync(server, authenticate, schedulingSync, origin);
   registerBillingSync(server, authenticate, billingSync, origin);
+  registerWorkspaceSync(server, authenticate, workspaceSync, origin);
 
   return server;
 }

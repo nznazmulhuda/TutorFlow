@@ -148,9 +148,7 @@ export default function ExamsScreen() {
 
   return (
     <WorkspacePage title="Exams" onBack={goBack}>
-      <Text style={{ color: palette.secondary }}>
-        Track exams, marks and grades per student. Results stay on this device.
-      </Text>
+      <Text style={{ color: palette.secondary }}>Track exams, marks and grades per student.</Text>
       <StudentPicker
         students={students}
         selected={selected}

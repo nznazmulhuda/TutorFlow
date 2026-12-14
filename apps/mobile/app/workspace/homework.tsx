@@ -113,9 +113,7 @@ export default function HomeworkScreen() {
 
   return (
     <WorkspacePage title="Homework" onBack={goBack}>
-      <Text style={{ color: palette.secondary }}>
-        Track assignments per student. Homework stays on this device.
-      </Text>
+      <Text style={{ color: palette.secondary }}>Track assignments per student.</Text>
       <StudentPicker
         students={students ?? []}
         selected={selected}

@@ -5,7 +5,6 @@ import {
   parseReplacementRow,
   parseWeeklySchedulePush,
   parseWeeklyScheduleRow,
-  weeklyDhakaRulesOverlap,
   type WeeklyScheduleWire,
   type SchedulingChild,
 } from '@tutorflow/validation';
@@ -18,11 +17,7 @@ import {
   type SyncConnection,
 } from './repository.ts';
 
-import {
-  validateAttendance,
-  validateReplacement,
-  validateReplacementConflicts,
-} from './schedule-occurrences.ts';
+import { validateAttendance, validateReplacement } from './schedule-occurrences.ts';
 
 const collection = 'weekly_schedules';
 function parseStored(row: Record<string, unknown>) {
@@ -148,8 +143,8 @@ export function createWeeklyScheduleSyncRepository(connection: SyncConnection) {
           const version = await versionFor(query, tutor, collection, item.id);
           if (version || batch.changes.updated.some(({ id }) => id === item.id))
             throw new SyncConflict('SCHEDULE_ORIGIN_MISSING');
-          if ([...known.values()].some(({ rule }) => weeklyDhakaRulesOverlap(rule, next.rule)))
-            throw new SyncConflict('SCHEDULE_OVERLAP');
+          // Clashes are refused on the device while planning. Refusing a saved class here
+          // would block every later record of the tutor.
           await query(sql`
             INSERT INTO weekly_schedule_sync_entries (tutor_id, id, student_id, timezone, rule)
               VALUES (${tutor}, ${item.id}, ${item.student_id}, ${item.timezone}, ${item.rule}::jsonb)
@@ -213,7 +208,6 @@ export function createWeeklyScheduleSyncRepository(connection: SyncConnection) {
           await saveChild('class_attendance', parsed.snapshot.scheduleId, wire);
           results.set(wire.occurrence_key, parsed);
         }
-        if (changed) validateReplacementConflicts(ruleMap, moves, results);
         if (changed)
           await query(sql`UPDATE sync_clocks SET revision = ${revision} WHERE tutor_id = ${tutor}`);
         await query(sql`INSERT INTO sync_receipts (tutor_id, hash) VALUES (${tutor}, ${hash})`);

@@ -240,3 +240,11 @@
 - A student's actions include WhatsApp, which opens `https://wa.me/<number>`; local numbers are read as Bangladeshi. The emulator has no WhatsApp, so only the link was checked there.
 - The API changes for several tuitions per student are not deployed. Deploy the API before sync is switched on in a build.
 - Phone sections 26-37 were run on this code. Known limit: a student's discount cannot start on the same date as a batch fee change ("Choose an effective date after the latest plan"). Reminders can arrive late because the exact-alarm permission is not granted. Videos for sections 1-25 were lost and need recording again; several videos from 26-33 are black because of an emulator display fault.
+
+## 15 December: Cloud sync completed for batches and the teacher profile
+
+- Batches, batch members and the teacher profile now sync (migration 0008); the notes above that call them device-only are superseded. Open screens reload when records arrive from another device.
+- Server rules that could block a tutor permanently were relaxed: overlapping classes from two devices, classes recorded before a tuition was stopped, and a class recorded after a later invoice.
+- In-memory sync: two-client test for the new records (offline, lost acknowledgement, edits on both devices, tenant isolation), plus unit tests for the relaxed rules.
+- Android emulator, development build, real Firebase sign-in, local API with an in-memory database: the 17-student test data uploaded in one round with no conflict. After local data was cleared, all 17 tables came back with no differing record, again after offline edits (profile, student, stopped tuition, batch member).
+- Not verified: the hosted API with sync on, two physical devices at once, iOS. Neon has migrations up to 0007; 0008 is not applied, and the hosted sync flags and the APK flags are still off.

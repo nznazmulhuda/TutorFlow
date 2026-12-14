@@ -98,19 +98,19 @@ Rollout is off by default. Both sides require their existing student sync opt-in
 
 Migration 0003 adds tutor-scoped weekly rules referencing an existing synced
 student. The repository uses the shared revision lock and receipts; retrying
-the same rule cannot create duplicate rows. It rejects overlapping recurring
-classes, including travel buffers that cross midnight, within the actual
-effective date ranges. This slice accepts Asia/Dhaka rules from 2010 onward.
-Rules are append-only here: edits and deletion are blocked so historical
-occurrence IDs cannot be rewritten.
+the same rule cannot create duplicate rows. Overlaps are refused on the device
+while planning; the server keeps overlapping classes saved on two devices,
+because refusing one would block every later record of that tutor. This slice accepts Asia/Dhaka rules from 2010 onward.
+Rules are append-only here: the last date may only move closer (a stopped
+tuition); other edits and deletion are blocked so historical occurrence IDs
+cannot be rewritten.
 
 Migration 0004 adds tenant-scoped makeup/reschedule records and finalized
 attendance. The three collections share one transaction and one checkpoint.
 Original dates identify the occurrence, even when the class moves; the server
 checks submitted starts and ends against the weekly rule and stored replacement,
-then refuses a second result or a move after finalization. A changed weekly
-rule or replacement may not collide with an active makeup, including travel
-buffers. Attendance outcomes and saved notes are immutable.
+then refuses a second result or a move after finalization. Classes
+moved or recorded before a tuition was stopped stay valid. Attendance outcomes and saved notes are immutable.
 
 This depends on the existing local app recording the time of finalization;
 replacement records do not expose their creation time and may sync after
@@ -266,3 +266,19 @@ hash, resume missing pieces, and expire abandoned uploads. A final request
 must validate the complete manifest and commit it atomically, or change no
 published rows. This transport is not implemented in this commit. Server
 push notifications are out of scope; local reminders remain supported.
+
+### Batches and teacher profile
+
+Migration 0008 stores batches, batch members and the teacher profile in
+`workspace_sync_entries`. The opt-in v2 endpoint is
+`/api/v1/sync/workspace/{pull,push}`, with the shared tutor clock, receipts
+and tombstones. These records can be edited, so the newest saved edit wins.
+The app syncs students, scheduling, batches, then billing: a stopped tuition
+must be known before its invoices are issued.
+
+An invoice for a class-based plan is checked against the classes it names. Each
+must be a saved, countable class not billed before, so a class recorded late
+cannot invalidate an invoice already issued.
+
+After a 409 the app pulls and retries the round twice, then waits for the next
+change or a manual sync.

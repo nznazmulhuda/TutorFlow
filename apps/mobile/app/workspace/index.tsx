@@ -10,6 +10,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Choice, taka } from '../../src/billing/controls';
 import { openStudentStore } from '../../src/students/store';
+import { useRemoteRevision } from '../../src/sync/use-remote-revision';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
 import { formatDashboardDate } from '../../src/workspace/dashboard-date';
@@ -211,6 +212,7 @@ export default function WorkspaceHome() {
   const [message, setMessage] = useState('');
   const [billingIssue, setBillingIssue] = useState('');
   const [retry, setRetry] = useState(0);
+  const remote = useRemoteRevision(tutorId);
   const dateLabel = formatDashboardDate(new Date(), timezone);
   const timeFormatter = useMemo(() => {
     try {
@@ -285,7 +287,7 @@ export default function WorkspaceHome() {
         active = false;
         unlisten?.();
       };
-    }, [tutorId, timezone, retry]),
+    }, [tutorId, timezone, retry, remote]),
   );
 
   const dayLabel = (date: string) =>

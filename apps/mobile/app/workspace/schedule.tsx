@@ -16,6 +16,7 @@ import { AttendancePanel, outcomeLabels } from '../../src/scheduling/attendance-
 import { MovePanel } from '../../src/scheduling/move-panel';
 import type { LocalReplacement, LocalSchedule } from '../../src/scheduling/store';
 import { openStudentStore, type LocalStudent } from '../../src/students/store';
+import { useRemoteRevision } from '../../src/sync/use-remote-revision';
 import { useWorkspace } from '../../src/workspace/access';
 import { DateField, readableDate } from '../../src/ui/date-field';
 import { TimeField } from '../../src/ui/time-field';
@@ -103,6 +104,7 @@ export default function ScheduleScreen() {
   const [moveKey, setMoveKey] = useState('');
   const [replacements, setReplacements] = useState<LocalReplacement[]>([]);
   const [schedules, setSchedules] = useState<LocalSchedule[]>([]);
+  const remote = useRemoteRevision(tutorId);
   const [loading, setLoading] = useState(true);
   const [historyShown, setHistoryShown] = useState(10);
   const [saving, setSaving] = useState(false);
@@ -155,7 +157,7 @@ export default function ScheduleScreen() {
         active = false;
         release?.();
       };
-    }, [tutorId, selected]),
+    }, [tutorId, selected, remote]),
   );
 
   const activeStudents = students.filter((student) => student.status !== 'archived');

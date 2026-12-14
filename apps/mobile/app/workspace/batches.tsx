@@ -19,6 +19,7 @@ import { DateField, readableDate } from '../../src/ui/date-field';
 import { Avatar, Group, NavRow } from '../../src/ui/kit';
 import { formatClock } from '../../src/ui/time-input';
 import { useGoBack } from '../../src/ui/use-go-back';
+import { useRemoteRevision } from '../../src/sync/use-remote-revision';
 import { useWorkspace } from '../../src/workspace/access';
 import { useAppearance } from '../../src/workspace/appearance';
 import { Icon } from '../../src/workspace/icon';
@@ -61,6 +62,7 @@ export default function BatchesScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const remote = useRemoteRevision(tutorId);
   const load = useCallback(async () => {
     const store = await openStudentStore(tutorId);
     const [list, joined, people] = await Promise.all([
@@ -78,7 +80,7 @@ export default function BatchesScreen() {
       void load().catch((reason: unknown) =>
         setError(reason instanceof Error ? reason.message : 'Could not load batches.'),
       );
-    }, [load]),
+    }, [load, remote]),
   );
 
   async function run(work: () => Promise<void>) {

@@ -14,6 +14,7 @@ const valid = {
 test('accepts matched HTTPS dev config and defaults to no live sync', () => {
   assert.deepEqual(validateAndroidPreviewConfig(valid), {
     errors: [],
+    sync: false,
     origin: 'https://dev.example.com',
   });
 });
@@ -44,6 +45,15 @@ test('does not print private values or accept accidentally enabled sync', () => 
     EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED: '1',
   });
   assert.equal(state.errors.length, 3);
+  const all = validateAndroidPreviewConfig({
+    ...valid,
+    EXPO_PUBLIC_TUTORFLOW_SYNC_ENABLED: '1',
+    EXPO_PUBLIC_TUTORFLOW_ACADEMIC_SYNC_ENABLED: '1',
+    EXPO_PUBLIC_TUTORFLOW_SCHEDULING_SYNC_ENABLED: '1',
+    EXPO_PUBLIC_TUTORFLOW_BILLING_SYNC_ENABLED: '1',
+  });
+  assert.deepEqual(all.errors, []);
+  assert.equal(all.sync, true);
   assert.doesNotMatch(state.errors.join('\n'), /secret-value/);
 });
 test('requires explicit loopback HTTP when USB-only is selected', () => {
@@ -74,4 +84,9 @@ test('health check needs the expected service response and passes no auth', asyn
     })),
     false,
   );
+  const syncOff = async () => ({
+    ok: true,
+    json: async () => ({ status: 'ok', service: 'tutorflow-api', sync: false }),
+  });
+  assert.equal(await verifyDevApi('https://dev.example.com', syncOff, true), false);
 });

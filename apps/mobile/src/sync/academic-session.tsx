@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { openStudentStore } from '../students/store';
 import { useWorkspace } from '../workspace/access';
 import { createBillingTransport } from './billing-transport';
+import { createWorkspaceTransport } from './workspace-transport';
 import { createSchedulingTransport } from './scheduling-transport';
 import { createAcademicTransport } from './academic-transport';
 import { observeConnectivity } from './connectivity';
@@ -70,8 +71,9 @@ function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' | 
           if (!scheduling) throw new Error('Scheduling sync API is not configured.');
           if (domain === 'billing') {
             const billing = createBillingTransport(origin, getIdToken, controller.signal);
-            if (!billing) throw new Error('Billing sync API is not configured.');
-            await store.synchronizeBilling(parent, scheduling, billing);
+            const batches = createWorkspaceTransport(origin, getIdToken, controller.signal);
+            if (!billing || !batches) throw new Error('Billing sync API is not configured.');
+            await store.synchronizeBilling(parent, scheduling, batches, billing);
           } else {
             await store.synchronizeScheduling(parent, scheduling);
           }
@@ -92,7 +94,12 @@ function WorkspaceDomainSync({ domain }: { domain: 'academics' | 'scheduling' | 
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error instanceof SyncRequestError && (error.status === 409 || error.status === 413)) {
-          // Do not keep retrying unchanged financial or finalized class records.
+          // A record saved while this round was running can cause one mismatch, so a conflict
+          // gets two more full rounds. Unchanged records are not retried beyond that.
+          if (error.status === 409 && ++failures < 3) {
+            schedule(2000);
+            return;
+          }
           queued = false;
           setPauseReason(error.status === 413 ? 'large' : 'conflict');
           return;
