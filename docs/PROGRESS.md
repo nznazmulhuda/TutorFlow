@@ -247,7 +247,11 @@
 - Server rules that could block a tutor permanently were relaxed: overlapping classes from two devices, classes recorded before a tuition was stopped, and a class recorded after a later invoice.
 - In-memory sync: two-client test for the new records (offline, lost acknowledgement, edits on both devices, tenant isolation), plus unit tests for the relaxed rules.
 - Android emulator, development build, real Firebase sign-in, local API with an in-memory database: the 17-student test data uploaded in one round with no conflict. After local data was cleared, all 17 tables came back with no differing record, again after offline edits (profile, student, stopped tuition, batch member).
-- Not verified: the hosted API with sync on, two physical devices at once, iOS. Neon has migrations up to 0007; 0008 is not applied, and the hosted sync flags and the APK flags are still off.
+- Not verified: the hosted API with sync on, two physical devices at once, iOS. Migration 0008 is now applied to Neon; the hosted sync flags and the APK flags are still off.
 - Records a device pushed came back on its next pull marked as new, and WatermelonDB logged an error for each. They are now applied as updates.
 - Security review of the code: every data route needs a Firebase token (with revocation check) and a verified email; SQL is parameterized and scoped by tutor; CSV and PDF output is escaped; no secret was found in the git history. The release build no longer asks for the overlay and storage permissions.
 - Open security items: rotate the Firebase service account key; there is no per-tutor request or storage limit on the API; local records are not encrypted by the app and Android backup is on; `pnpm audit` reports 8 advisories in indirect packages (2 high: `@grpc/grpc-js` through the unused Firestore module, `decode-uri-component` through expo-router).
+
+## 15 December: Version 1.0.0 release workflow
+
+- Pushing to `dev` publishes a signed production APK as a GitHub release when the app version is new. The first release needs the two signing secrets. It has not run yet, and the APK was not tried on a physical phone.

@@ -2,7 +2,7 @@
   "expo": {
     "name": "TutorFlow",
     "slug": "tutorflow",
-    "version": "0.0.1",
+    "version": "1.0.0",
     "scheme": "tutorflow",
     "userInterfaceStyle": "dark",
     "icon": "./assets/brand/icon.png",

@@ -110,3 +110,18 @@ Develop on `dev`. The `main` branch is reserved for reviewed production releases
 5. Run [Android acceptance](ANDROID_ACCEPTANCE.md) against that branch.
    On unexpected failures disable the Preview flags and keep all local
    data; do not wipe app storage, force-push or enable production flags.
+
+## Publishing an Android release
+
+`.github/workflows/android-release.yml` runs on every push to `dev`. When the
+version in `apps/mobile/app.json` has no GitHub release yet, it builds, signs
+and publishes `TutorFlow-v<version>.apk` with the tag `v<version>`. To publish
+again, raise that version and push.
+
+- Repository secrets: `RELEASE_KEYSTORE_BASE64` and `RELEASE_KEYSTORE_PASSWORD`
+  (PKCS12, alias `tutorflow`). Without them the workflow stops. Keep a backup of
+  the key: an app signed with another key cannot update installed copies.
+- The workflow reads `/api/v1/health`. With `"sync": true` the app is built with
+  all sync flags on; otherwise sync is off and the release notes say so.
+- The app uses the Firebase project and API origin in the `QA_*` repository
+  variables.

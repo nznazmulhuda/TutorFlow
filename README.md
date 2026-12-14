@@ -1,6 +1,10 @@
 # TutorFlow
 
-Milestone 0 is a compatibility proof, not the product. The proof uses temporary test rows only. No authentication or production account is needed to run it locally.
+An offline-first Android app for tutors: students, batches, class routines, attendance, payments, homework and exams.
+
+**Download:** open the [latest release](https://github.com/nznazmulhuda/TutorFlow/releases/latest) on an Android phone and install the APK.
+
+## Development
 
 - `pnpm install --frozen-lockfile` installs the project workspaces.
 - `pnpm dev:web` starts Expo Web; `pnpm dev:api` starts Fastify on loopback port 4100.
